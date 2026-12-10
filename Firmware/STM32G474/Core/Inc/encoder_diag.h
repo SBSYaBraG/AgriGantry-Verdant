@@ -45,6 +45,31 @@ extern volatile uint32_t encoder_diag_raw_count_at_last_index;
 extern volatile uint8_t encoder_diag_index_pin_level;
 extern volatile uint8_t encoder_diag_led_state;
 
+/* Test 16 samples the TIM5 position at actual rising Z interrupts. */
+#define ENCODER_INDEX_TRACE_CAPACITY 12U
+extern volatile uint32_t encoder_index_trace_events;
+extern volatile uint32_t encoder_index_trace_raw[ENCODER_INDEX_TRACE_CAPACITY];
+void Encoder_Diagnostic_IndexTrace(uint8_t enable);
+
+typedef struct {
+  uint32_t raw, tick_ms;
+} EncoderIndexEdge;
+
+#define ENCODER_INDEX_HISTORY 8U
+typedef struct {
+  uint32_t events, current_raw;
+  EncoderIndexEdge history[ENCODER_INDEX_HISTORY];
+} EncoderIndexSnapshot;
+
+/* Absolute event ordinals are one-based, including across uint32_t rollover. */
+static inline EncoderIndexEdge Encoder_IndexEdgeAt(const EncoderIndexSnapshot *s, uint32_t ordinal)
+{
+  return s->history[(ordinal - 1U) % ENCODER_INDEX_HISTORY];
+}
+
+/* The count, event total and edge history are captured together. */
+EncoderIndexSnapshot Encoder_Diagnostic_IndexSnapshot(void);
+
 void Encoder_Diagnostic_Init(void);
 void Encoder_Diagnostic_Service(void);
 /* Start TIM5 and index capture without using the standalone diagnostic LED. */

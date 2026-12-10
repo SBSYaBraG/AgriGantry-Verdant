@@ -3,9 +3,28 @@
 #define TEST_STM32G4XX_HAL_H
 #include <stddef.h>
 #include <stdint.h>
+void HostWaitForInterrupt(void);
+#define __WFI() HostWaitForInterrupt()
+#define __get_PRIMASK() 0U
+#define __disable_irq() ((void)0)
+#define __set_PRIMASK(v) ((void)(v))
+typedef struct {uint32_t DEMCR;} HostCoreDebug;
+typedef struct {uint32_t CTRL, CYCCNT;} HostDwt;
+extern HostCoreDebug test_core_debug;
+extern HostDwt test_dwt;
+#define CoreDebug (&test_core_debug)
+#define DWT (&test_dwt)
+#define CoreDebug_DEMCR_TRCENA_Msk (1U << 24)
+#define DWT_CTRL_CYCCNTENA_Msk 1U
+#define DWT_CTRL_NOCYCCNT_Msk (1U << 25)
+#define __DSB() ((void)0)
+#define __ISB() ((void)0)
+void HostCaptureAdvance(void);
+#define __NOP() HostCaptureAdvance()
+uint32_t HAL_RCC_GetHCLKFreq(void);
 typedef enum {HAL_OK, HAL_ERROR, HAL_BUSY, HAL_TIMEOUT} HAL_StatusTypeDef;
 typedef enum {GPIO_PIN_RESET, GPIO_PIN_SET} GPIO_PinState;
-typedef struct {uint32_t ODR;} GPIO_TypeDef;
+typedef struct {uint32_t ODR, IDR;} GPIO_TypeDef;
 extern GPIO_TypeDef test_ports[6];
 #define GPIOA (&test_ports[0])
 #define GPIOC (&test_ports[2])
@@ -33,6 +52,10 @@ typedef struct {int Instance, State;} SPI_HandleTypeDef;
 #define HAL_SPI_STATE_READY 1
 typedef struct {uint32_t count;} TIM_HandleTypeDef;
 #define __HAL_TIM_GET_COUNTER(h) ((h)->count)
+#define __HAL_TIM_SET_COUNTER(h, v) ((h)->count = (v))
+#define TIM_CHANNEL_ALL 0x3CU
+HAL_StatusTypeDef HAL_TIM_Encoder_Start(TIM_HandleTypeDef *, uint32_t);
+void HAL_GPIO_EXTI_Callback(uint16_t pin);
 typedef struct {uint32_t ISR;} TestUSART;
 typedef struct {TestUSART *Instance;} UART_HandleTypeDef;
 #define UART_FLAG_PE 1U

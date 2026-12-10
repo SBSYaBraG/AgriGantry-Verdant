@@ -115,6 +115,12 @@ class PairedXBench:
             state = next(link.replies("PAIR?"))
         except TimeoutError:  # Test 14 still supports the full read-only dashboard.
             state = ""
+        if state == "PAIR X v=1 state=TEN_USED":
+            with self.lock:
+                self.supported, self.phase, self.result = True, "used", None
+                self.owner = self.token = None
+                self.detail = "The ten-revolution terminal test used this boot's move."
+            return
         if state not in ("PAIR X v=1 state=READY", "PAIR X v=1 state=USED"):
             self.link_failed("Test 15 firmware is required for paired motion.")
             return

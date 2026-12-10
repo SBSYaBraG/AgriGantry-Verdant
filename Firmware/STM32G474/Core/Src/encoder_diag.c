@@ -19,6 +19,9 @@
 
 #include "encoder_diag.h"
 #include "tim.h"
+#include "x1_startup_trace.h"
+#include "x1_index_capture.h"
+#include "x1_closed_loop.h"
 
 #define ENCODER_DIAG_SIGNATURE_VALUE       0x454E4339UL /* "ENC9" */
 #define ENCODER_DIAG_HEARTBEAT_PERIOD_MS   2000UL
@@ -45,6 +48,29 @@ volatile uint32_t encoder_diag_last_index_tick_ms;
 volatile uint32_t encoder_diag_raw_count_at_last_index;
 volatile uint8_t encoder_diag_index_pin_level;
 volatile uint8_t encoder_diag_led_state;
+volatile uint32_t encoder_index_trace_events;
+volatile uint32_t encoder_index_trace_raw[ENCODER_INDEX_TRACE_CAPACITY];
+static volatile uint8_t index_trace_enabled;
+static volatile EncoderIndexEdge index_history[ENCODER_INDEX_HISTORY];
+
+EncoderIndexSnapshot Encoder_Diagnostic_IndexSnapshot(void)
+{
+  uint32_t flags = __get_PRIMASK();
+  __disable_irq();
+  EncoderIndexSnapshot sample;
+  sample.events = encoder_diag_index_event_count;
+  sample.current_raw = __HAL_TIM_GET_COUNTER(&htim5);
+  for (unsigned i = 0; i < ENCODER_INDEX_HISTORY; ++i)
+    sample.history[i] = index_history[i];
+  __set_PRIMASK(flags);
+  return sample;
+}
+
+void Encoder_Diagnostic_IndexTrace(uint8_t enable)
+{
+  if (enable) encoder_index_trace_events = 0U;
+  index_trace_enabled = enable;
+}
 
 static uint32_t encoder_diag_previous_raw_count;
 static uint32_t encoder_diag_last_heartbeat_tick_ms;
@@ -99,6 +125,10 @@ void Encoder_Diagnostic_StartCounter(void)
 {
   encoder_diag_initialized = 0U;
   encoder_diag_index_event_count = 0U;
+  for (unsigned i = 0; i < ENCODER_INDEX_HISTORY; ++i)
+    index_history[i] = (EncoderIndexEdge){0};
+  encoder_diag_raw_count_at_last_index = 0U;
+  encoder_diag_last_index_tick_ms = 0U;
   __HAL_TIM_SET_COUNTER(&htim5, 0U);
   encoder_diag_timer_start_status = HAL_TIM_Encoder_Start(&htim5, TIM_CHANNEL_ALL);
   encoder_diag_initialized = (encoder_diag_timer_start_status == HAL_OK);
@@ -190,9 +220,21 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
   if (GPIO_Pin == MX1_ENC_Z_Pin && encoder_diag_initialized != 0U)
   {
-    encoder_diag_index_event_count++;
+    uint32_t position = __HAL_TIM_GET_COUNTER(&htim5);
+    if (index_trace_enabled)
+    {
+      uint32_t event = encoder_index_trace_events;
+      if (event < ENCODER_INDEX_TRACE_CAPACITY)
+        encoder_index_trace_raw[event] = position;
+      encoder_index_trace_events = event + 1U;
+    }
     encoder_diag_last_index_tick_ms = HAL_GetTick();
-    encoder_diag_raw_count_at_last_index = __HAL_TIM_GET_COUNTER(&htim5);
+    encoder_diag_raw_count_at_last_index = position;
+    index_history[encoder_diag_index_event_count % ENCODER_INDEX_HISTORY] =
+        (EncoderIndexEdge){position, encoder_diag_last_index_tick_ms};
+    encoder_diag_index_event_count++;
+    X1_IndexCaptureRise(encoder_diag_index_event_count, x1_run.active_leg);
+    X1_TraceObserve(X1_TRACE_Z_IRQ);
     encoder_diag_index_pin_level = (uint8_t)HAL_GPIO_ReadPin(MX1_ENC_Z_GPIO_Port, MX1_ENC_Z_Pin);
   }
 }

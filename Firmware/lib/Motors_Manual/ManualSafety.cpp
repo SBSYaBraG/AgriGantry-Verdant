@@ -15,13 +15,6 @@ AlarmState alarms[MANUAL_MOTOR_COUNT] = {};
 bool faultLatched = false;
 const char* const motorNames[MANUAL_MOTOR_COUNT] = {"X-left", "X-right", "Y", "Z"};
 
-bool anyAlarmSignalHigh() {
-  for (uint8_t i = 0; i < MANUAL_MOTOR_COUNT; ++i) {
-    if (digitalRead(MANUAL_MOTOR_PINS[i].alm) == MANUAL_ALM_ACTIVE_LEVEL) return true;
-  }
-  return false;
-}
-
 }  // namespace
 
 void manualSafetyBegin() {
@@ -47,7 +40,7 @@ void manualSafetyPoll() {
         millis() - alarm.changedAt >= MANUAL_ALM_DEBOUNCE_MS) {
       alarm.latched = true;
       faultLatched = true;
-      manualMotionEmergencyStop();
+      manualMotionEmergencyStop(ManualStopSource::DRIVE_ALARM);
       Serial.print(F("ALARM_LATCHED "));
       Serial.println(motorNames[i]);
     }
@@ -56,8 +49,20 @@ void manualSafetyPoll() {
 
 bool manualSafetyHasFault() { return faultLatched || manualMotionEmergencyActive(); }
 
+ManualAlarmInputs manualSafetyReadAlarms() {
+  ManualAlarmInputs inputs = {};
+  for (uint8_t i = 0; i < MANUAL_MOTOR_COUNT; ++i) {
+    const uint8_t bit = 1U << i;
+    if (digitalRead(MANUAL_MOTOR_PINS[i].alm) == MANUAL_ALM_ACTIVE_LEVEL) inputs.highMask |= bit;
+    if (alarms[i].latched) inputs.latchedMask |= bit;
+  }
+  return inputs;
+}
+
+bool manualSafetyInputsNormal() { return manualSafetyReadAlarms().highMask == 0; }
+
 void manualSafetyEmergencyStop(const __FlashStringHelper* reason) {
-  const bool wasLatched = faultLatched || manualMotionEmergencyActive();
+  const bool wasLatched = manualMotionSafetyStopActive();
   faultLatched = true;
   manualMotionEmergencyStop();
   if (!wasLatched) {
@@ -68,7 +73,7 @@ void manualSafetyEmergencyStop(const __FlashStringHelper* reason) {
 
 bool manualSafetyClearFault() {
   manualSafetyPoll();
-  if (anyAlarmSignalHigh()) {
+  if (!manualSafetyInputsNormal()) {
     Serial.println(F("CLEAR_REJECTED: ALM input is still HIGH"));
     return false;
   }

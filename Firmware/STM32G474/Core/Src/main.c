@@ -94,6 +94,7 @@ int main(void)
   MX_SPI3_Init();
   MX_TIM5_Init();
   MX_USART1_UART_Init();
+  MX_TIM20_Init();
   /* USER CODE BEGIN 2 */
 
   PiUart_Init();

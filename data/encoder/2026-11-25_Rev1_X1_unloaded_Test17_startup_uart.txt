@@ -1,0 +1,98 @@
+CL X1 v=1 state=READY timer=1 enc=1 id=0
+X1TRACE v=1
+STATUS uptime_ms=885 ENA_X=0 ENA_Y=0 ENA_Z=0 ENC_X1=0
+1 job(s), 1 round trip(s) per job at up to 200 STEP/s. Encoder targets are -80 counts outward and 0 on return.
+D5 lights during motion. Ctrl+C requests a stop.
+CL X1 v=1 state=READY timer=1 enc=1 id=0
+STATUS uptime_ms=12476 ENA_X=0 ENA_Y=0 ENA_Z=0 ENC_X1=0
+ARMED CL steps=64 pps=200 cycles=1 previous=0
+MOVE CL START
+CLPROG leg=1
+CLRESULT id=1 reason=INDEX legs=0 pulses=5 pending=0 chip=0 ref=1 ms=361
+CLLEG 1 goal=-80 enc=-5 err=75 peak=2 pulses=5 trim=0 adj=1 z=2 ms=160 zd=0
+CLDRV X1 live=C000/C000 n=7 mask=7 final=C000/C000/C000/C040 valid=F hal=0/0/0/0
+CLDRV X2 live=C000/C000 n=5 mask=7 final=C000/C000/C000/C040 valid=F hal=0/0/0/0
+CLINDEX intervals=0 min=0 max=0 dup=0 kind=SPACING leg=1 batch=1 anchor=-2 prev=-2 last=-5 dt=47 pos=-5
+CLCFG u4=C08F/C006/C019/C012 u5=C00F masks=F/1 hal=0/0
+CLEND held=-5 released=5 nfault_mask=0 frame_ms=10 beats=2 gap=154 rx=0 tx=0
+ENDCL
+STATUS uptime_ms=13010 ENA_X=0 ENA_Y=0 ENA_Z=0 ENC_X1=0
+TRHEAD id=1 span=462 polls=462 gap=1 dropped=0 rows=66 z0=0 z1=5 leg1z=1 ref=1 origin=-5
+TR ms=0 raw=0 pins=03 leg=0 ev=4
+TR ms=76 raw=-1 pins=11 leg=0 ev=0
+TR ms=77 raw=-4 pins=13 leg=0 ev=0
+TR ms=77 raw=-7 pins=16 leg=0 ev=1
+TR ms=79 raw=-8 pins=17 leg=0 ev=0
+TR ms=81 raw=-6 pins=10 leg=0 ev=0
+TR ms=82 raw=-5 pins=11 leg=0 ev=0
+TR ms=83 raw=-4 pins=13 leg=0 ev=0
+TR ms=84 raw=-5 pins=11 leg=0 ev=0
+TR ms=85 raw=-6 pins=10 leg=0 ev=0
+TR ms=88 raw=-5 pins=11 leg=0 ev=0
+TR ms=92 raw=-6 pins=10 leg=0 ev=0
+TR ms=95 raw=-5 pins=11 leg=0 ev=0
+TR ms=98 raw=-6 pins=10 leg=0 ev=0
+TR ms=100 raw=-5 pins=11 leg=0 ev=0
+TR ms=104 raw=-6 pins=10 leg=0 ev=0
+TR ms=106 raw=-5 pins=11 leg=0 ev=0
+TR ms=109 raw=-6 pins=10 leg=0 ev=0
+TR ms=112 raw=-5 pins=11 leg=0 ev=0
+TR ms=115 raw=-6 pins=10 leg=0 ev=0
+TR ms=117 raw=-5 pins=11 leg=0 ev=0
+TR ms=121 raw=-6 pins=10 leg=0 ev=0
+TR ms=122 raw=-5 pins=11 leg=0 ev=0
+TR ms=141 raw=-6 pins=10 leg=0 ev=0
+TR ms=142 raw=-5 pins=11 leg=0 ev=0
+TR ms=162 raw=-6 pins=10 leg=0 ev=0
+TR ms=163 raw=-5 pins=11 leg=0 ev=0
+TR ms=171 raw=-6 pins=10 leg=0 ev=0
+TR ms=172 raw=-5 pins=11 leg=0 ev=0
+TR ms=180 raw=-6 pins=10 leg=0 ev=0
+TR ms=181 raw=-5 pins=11 leg=0 ev=0
+TR ms=182 raw=-6 pins=10 leg=0 ev=0
+TR ms=183 raw=-5 pins=11 leg=0 ev=0
+TR ms=186 raw=-5 pins=11 leg=1 ev=0
+TR ms=201 raw=-6 pins=10 leg=1 ev=0
+TR ms=202 raw=-5 pins=11 leg=1 ev=0
+TR ms=229 raw=-6 pins=10 leg=1 ev=0
+TR ms=231 raw=-5 pins=11 leg=1 ev=0
+TR ms=255 raw=-6 pins=10 leg=1 ev=0
+TR ms=255 raw=-5 pins=11 leg=1 ev=0
+TR ms=265 raw=-5 pins=11 leg=1 ev=2
+TR ms=266 raw=-6 pins=10 leg=1 ev=0
+TR ms=295 raw=-6 pins=10 leg=1 ev=2
+TR ms=295 raw=-7 pins=16 leg=1 ev=1
+TR ms=315 raw=-7 pins=16 leg=1 ev=2
+TR ms=317 raw=-8 pins=17 leg=1 ev=0
+TR ms=319 raw=-9 pins=15 leg=1 ev=0
+TR ms=321 raw=-8 pins=17 leg=1 ev=0
+TR ms=335 raw=-8 pins=17 leg=1 ev=2
+TR ms=336 raw=-9 pins=15 leg=1 ev=0
+TR ms=338 raw=-10 pins=14 leg=1 ev=0
+TR ms=340 raw=-11 pins=12 leg=1 ev=0
+TR ms=342 raw=-10 pins=14 leg=1 ev=1
+TR ms=345 raw=-10 pins=14 leg=1 ev=2
+TR ms=345 raw=-10 pins=04 leg=1 ev=0
+TR ms=345 raw=-10 pins=04 leg=1 ev=1
+TR ms=345 raw=-10 pins=04 leg=1 ev=1
+TR ms=347 raw=-9 pins=05 leg=1 ev=0
+TR ms=348 raw=-7 pins=06 leg=1 ev=0
+TR ms=349 raw=-5 pins=01 leg=1 ev=0
+TR ms=350 raw=-3 pins=02 leg=1 ev=0
+TR ms=351 raw=-1 pins=01 leg=1 ev=0
+TR ms=352 raw=0 pins=03 leg=1 ev=0
+TR ms=353 raw=1 pins=02 leg=1 ev=0
+TR ms=356 raw=0 pins=03 leg=1 ev=0
+TR ms=462 raw=0 pins=03 leg=1 ev=8
+ENDTRACE
+Startup trace: 462 ms, 5 Z rising IRQs, 5 STEP compares, max sample gap 1 ms, dropped 0.
+Z counter 0 -> 5. Leg-1 baseline 1
+First STEP compare times (ms): 265, 295, 315, 335, 345
+Z rise #1 at 77 ms: TIM5=-7 A=1 B=0 Z=1 ENA=1 leg=0.
+Z rise #2 at 295 ms: TIM5=-7 A=1 B=0 Z=1 ENA=1 leg=1.
+Z rise #3 at 342 ms: TIM5=-10 A=0 B=0 Z=1 ENA=1 leg=1.
+Between leg-1 Z rises: 47 ms, sampled A/B excursion -4..+0 counts.
+This pair matches the STM32 INDEX stop positions and timing.
+Z rise #4 at 345 ms: TIM5=-10 A=0 B=0 Z=1 ENA=0 leg=1.
+Z rise #5 at 345 ms: TIM5=-10 A=0 B=0 Z=1 ENA=0 leg=1.
+REVIEW - STM32 stopped on the X1 encoder index. CLINDEX intervals=0 min=0 max=0 dup=0 kind=SPACING leg=1 batch=1 anchor=-2 prev=-2 last=-5 dt=47 pos=-5

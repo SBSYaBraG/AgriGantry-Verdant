@@ -162,7 +162,9 @@ typedef enum {
   MOTOR_MOVE_SPI_ERROR,
   MOTOR_MOVE_DRIVER_FAULT,
   MOTOR_MOVE_THERMAL,
-  MOTOR_MOVE_LINK_LOST
+  MOTOR_MOVE_LINK_LOST,
+  MOTOR_MOVE_ENCODER_TRACKING,
+  MOTOR_MOVE_STEP_TIMER
 } MotorMoveResult;
 
 /* The caller admits a single operator-authorized attempt. All returns disable the drivers. */
@@ -176,6 +178,16 @@ typedef struct {
 } MotorXDriverReport;
 extern MotorXDriverReport motor_pair_driver[2]; /* U4/X1, U5/X2 */
 MotorMoveResult Motor_Test_RunPairedRevolution(bool (*stop_requested)(void));
+
+#define MOTOR_TEST_ENDURANCE_TURNS 10U
+typedef struct {
+  int32_t encoder_delta, min_delta_100_steps, max_delta_100_steps;
+  uint32_t index_delta, elapsed_ms;
+} MotorTurnReport;
+extern MotorTurnReport motor_turn_report[MOTOR_TEST_ENDURANCE_TURNS];
+extern unsigned motor_turns_recorded;
+MotorMoveResult Motor_Test_RunTenRevolutions(bool (*stop_requested)(void));
+MotorMoveResult Motor_Test_RunFastTenRevolutions(bool (*stop_requested)(void));
 
 #ifdef __cplusplus
 }

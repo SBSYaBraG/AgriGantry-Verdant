@@ -48,6 +48,11 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/multi_driver_diag.c
     Core/Src/motor_test.c
     Core/Src/encoder_diag.c
+    Core/Src/x1_position.c
+    Core/Src/x1_step_timer.c
+    Core/Src/x1_startup_trace.c
+    Core/Src/x1_index_capture.c
+    Core/Src/x1_closed_loop.c
 )
 
 # Add include paths

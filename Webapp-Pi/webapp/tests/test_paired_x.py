@@ -74,6 +74,14 @@ class PairedXTests(unittest.TestCase):
         self.assertTrue(self.bench.take_request())
         return token
 
+    def test_terminal_ten_turn_attempt_owns_the_move_for_this_boot(self):
+        self.link.capability = "PAIR X v=1 state=TEN_USED"
+        self.link.commands.clear()
+        self.bench.connect(self.link)
+        self.assertEqual(self.link.commands, ["PAIR?"])
+        self.assertEqual(self.bench.status()["phase"], "used")
+        self.assertFalse(self.hw.paired_request("arm", "phone", None)["ok"])
+
     def test_two_phone_actions_one_serial_move_and_both_independent_results(self):
         app, socket = create_app(self.hw)
         owner, other = socket.test_client(app), socket.test_client(app)
