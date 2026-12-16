@@ -1,13 +1,22 @@
-# Mega manual motion
+# Mega panel and manual motion
+
+**December 16, 2026** · The printed electrical box runs one Mega sketch with two ways to operate it. [Build the panel target](../../README.md#build-the-installed-panel) once. Give [one client at a time](../../../Webapp-Pi/README.md#switch-to-the-keyboard-jog-panel) access to USB.
+
+| Choose | Coordinates and saved settings |
+| --- | --- |
+| [Keyboard panel](#printed-electrical-box-december-4) | Teach travel and stations for the current session. The desktop seed trial travels at Z 60% and releases at X 40%, Y 40%, Z 95%. The laptop records station saves and optional CSV trials. |
+| [Pi 5 dashboard](../../../Webapp-Pi/webapp/README.md#physical-garden-on-the-pi-5-and-arduino-mega) | Reference the machine, use measured millimeters and select one of six bed cells. The Pi saves the seated dock, lettuce C2 pickup and bed release height independently. |
+
+[Earlier AF-434 wiring](#earlier-af-434-calibration-setup) has its own environment and keyboard program.
 
 ## Read the physical garden firmware
 
-The printed box uses the `megaatmega2560-panel-jog` environment. To follow one radish from the Garden tab to the bed, read these files in order.
+The printed box uses the `megaatmega2560-panel-jog` environment. To follow one lettuce planting request from the Garden tab to the bed, read these files in order.
 
 | Question | Where to look |
 | --- | --- |
 | What did the operator choose? | The Garden form is in [index.html](../../../Webapp-Pi/webapp/templates/index.html). In [app.js](../../../Webapp-Pi/webapp/static/js/app.js), `chooseSpot()` selects a crop and spot. Submitting the form sends the planting request. [panel_setup.html](../../../Webapp-Pi/webapp/templates/panel_setup.html) holds the reference, jog and station controls. |
-| Where is that spot? | [garden-machine.example.json](../../../Webapp-Pi/webapp/garden-machine.example.json) names the measurements. In [gantry_geometry.py](../../../Webapp-Pi/webapp/hardware/gantry_geometry.py), `spot()` finds the cell in millimeters and `route()` converts each mount target to signed pulses. It subtracts the installed needle reach from the desired tip depth. |
+| Where is that spot? | [garden-machine.example.json](../../../Webapp-Pi/webapp/garden-machine.example.json) names the measurements. In [gantry_geometry.py](../../../Webapp-Pi/webapp/hardware/gantry_geometry.py), `spot()` finds the cell in millimeters and `route()` converts each mount target to signed pulses. A taught mount Z already accounts for the needle. For tip-based measurements the Pi subtracts tool reach once. |
 | What crosses the USB cable? | [run_arduino.py](../../../Webapp-Pi/webapp/run_arduino.py) starts the physical profile with `--garden`. [app.py](../../../Webapp-Pi/webapp/app.py) delivers the browser event to [panel_garden.py](../../../Webapp-Pi/webapp/hardware/panel_garden.py). Follow `_request()` for the outbound route and `_line()` for acknowledgement, alarms and the completed spot. |
 | What does the Mega do next? | In [panel_jog_main.cpp](../../src/panel_jog_main.cpp), `processLine()` receives the command, `worldCommand()` decodes it and `startPlant()` checks the live travel bounds. `startPlantAction()` advances through the tool, seed, vacuum, drop and return. [panel_frame.h](../../src/panel_frame.h) checks the command's CRC before dispatch. |
 | How does a target move the hardware? | [ManualConfig.h](ManualConfig.h) is the pin map. [ManualMotion.cpp](ManualMotion.cpp) ramps each move and `manualMotionTick()` emits STEP edges. [panel_pump.cpp](../../src/panel_pump.cpp) controls the MOSFET gates, [ManualSafety.cpp](ManualSafety.cpp) latches drive alarms, and [panel_alarm_trace.cpp](../../src/panel_alarm_trace.cpp) records alarm transitions around vacuum use. |
@@ -51,9 +60,23 @@ powered. On a Pi with the compiled HEX and AVRDUDE, identify the Mega with
 `avrdude -p m2560 -c wiring -P <Mega-device> -b 115200 -D -U flash:w:firmware.hex:i`.
 Wait for flash verification. Use the panel image for this enclosure.
 
-**Jog from the laptop while the Mega stays plugged into the Pi.** Put
-`panel_jog.py` in `~/agrigantry-panel-jog/` on the Pi. Both Python installations
-use PySerial. In the laptop's `Firmware` directory, run
+**Jog from the laptop while the Mega stays plugged into the Pi.** Set
+`$PiTarget` to the current SSH address in each PowerShell session. The
+keyboard routes run on the laptop. The Pi needs Python 3, PySerial and the
+USB relay. From the repository root, prepare the relay once or update it
+after a change to `panel_jog.py` with the dashboard and panel idle.
+
+```powershell
+$PiTarget = "gtrlvr@192.168.2.87"
+python -m pip install -r .\Firmware\scripts\requirements-manual.txt
+ssh $PiTarget "mkdir -p ~/agrigantry-panel-jog && python3 -c 'import serial'"
+scp .\Firmware\scripts\panel_jog.py "$($PiTarget):agrigantry-panel-jog/panel_jog.py"
+```
+
+If the Pi reports `No module named 'serial'`, install the Raspberry Pi OS
+`python3-serial` package and repeat the relay check before opening USB.
+
+For the optional distance console, in the laptop's `Firmware` directory run
 `python scripts/panel_jog.py --pi <user@pi-host> --port /dev/ttyACM0`.
 The Pi forwards the Mega's USB serial bytes over SSH. Opening the port can reset
 the Mega. The laptop listens for `PANEL_BOOT` for up to eight seconds, then
@@ -68,7 +91,7 @@ current `megaatmega2560-panel-jog` image once. The Windows laptop then opens
 the keyboard window with the following command from the repository root.
 
 ```powershell
-python .\Firmware\scripts\panel_jog.py --keys --pi gtrlvr@192.168.2.88 --port /dev/ttyACM0
+python .\Firmware\scripts\panel_jog.py --keys --pi $PiTarget --port /dev/ttyACM0
 ```
 
 The current image identifies as `AGRIGANTRY-PANEL-JOG-v4`. The window opens
@@ -101,7 +124,8 @@ command. The red **Stop** button also works while paused.
 
 Click **End session** to disconnect. Opening a new USB session can reset the
 Mega, which zeros its commanded coordinates and clears the taught ranges.
-A fresh connection also clears the live dock and seed pickup points.
+A fresh connection also clears the keyboard panel’s live dock and seed pickup
+points. The Pi dashboard keeps its own [machine file](../../../Webapp-Pi/README.md#where-state-lives).
 
 On taught X/Y moves, including alignment above the tool bay, acceleration is
 2,400 pulses/s² and planned deceleration is 2,000 pulses/s². With enough travel,
@@ -173,7 +197,7 @@ For an earlier pin-reporting v4 image, close the previous keyboard
 window and run this in the laptop's Farm-Bot PowerShell. The Pi uses its existing USB relay.
 
 ```powershell
-python .\Firmware\scripts\panel_jog.py --keys --alm-watch --pi gtrlvr@192.168.2.88 --port /dev/ttyACM0
+python .\Firmware\scripts\panel_jog.py --keys --alm-watch --pi $PiTarget --port /dev/ttyACM0
 ```
 
 Leave the axes idle and the optional ALM mode OFF. Tap and release **V**, wait
@@ -331,8 +355,8 @@ either Z end first.
 | **Start seeder pickup** | Fetches the parked seeder and stops after extracting it from the socket. |
 | **Pick up seed** | With the seeder attached, travels to the saved seed, applies vacuum, then raises Z to 60% and waits there with suction on. |
 | **Drop seed & return** | Continues from that wait. X reaches 40%, then Y reaches 40%. Z stays at 60% through both moves. The nozzle then lowers to Z 95% and releases the seed. |
-| **Full run â†’ With seeder attached** | Picks up the seed, delivers it and returns the tool in one run. Use this when the tool is still attached after teaching. |
-| **Full run â†’ From parked seeder** | With the mount empty, fetches the tool first, then performs the same planting and return. |
+| **Full run → With seeder attached** | Picks up the seed, delivers it and returns the tool in one run. Use this when the tool is still attached after teaching. |
+| **Full run → From parked seeder** | With the mount empty, fetches the tool first, then performs the same planting and return. |
 
 After release the Mega raises Z to 60% before moving across to the tool bay,
 approaches the socket from the extraction side, lowers to the saved seated Z,
@@ -355,10 +379,12 @@ wait. A lost link or latched drive alarm stops the run.
 ### Update the Mega and launch the panel
 
 Use **End session** in the old panel while the gantry is idle and both pumps
-are off. Copy the new image from Windows PowerShell.
+are off. Isolate the motor and pump supplies before flashing. Keep USB
+power on the Mega. Use the [panel build](../../README.md#build-the-installed-panel)
+and set `$PiTarget` as above. Copy the new image from the repository root.
 
 ```powershell
-scp "$env:USERPROFILE\Documents\GitHub\Farm-Bot\Firmware\.pio\build\megaatmega2560-panel-jog\firmware.hex" gtrlvr@192.168.2.88:agrigantry-panel-jog/firmware-seeder-controls.hex
+scp .\Firmware\.pio\build\megaatmega2560-panel-jog\firmware.hex "$($PiTarget):agrigantry-panel-jog/firmware-seeder-controls.hex"
 ```
 
 Upload from the Pi SSH terminal and wait for AVRDUDE to verify the image.
@@ -367,10 +393,10 @@ Upload from the Pi SSH terminal and wait for AVRDUDE to verify the image.
 cd ~/agrigantry-panel-jog && avrdude -p m2560 -c wiring -P /dev/ttyACM0 -b 115200 -D -U flash:w:firmware-seeder-controls.hex:i
 ```
 
-Back in local Windows PowerShell, launch the panel from any folder.
+After flash verification, launch the panel from the repository root in the same local PowerShell.
 
 ```powershell
-python "$env:USERPROFILE\Documents\GitHub\Farm-Bot\Firmware\scripts\panel_jog.py" --keys --pi gtrlvr@192.168.2.88 --port /dev/ttyACM0
+python .\Firmware\scripts\panel_jog.py --keys --pi $PiTarget --port /dev/ttyACM0
 ```
 
 ### Mark a seeder or watering trial
@@ -412,8 +438,8 @@ to save the trial. Recording stays off until the next **R**.
 
 The percentages in the table are starting estimates. The operator chooses
 the actual dock and bed coordinates on the gantry. The keyboard supports
-overlapping jogs. Each **Go** moves one taught axis. Automatic seed delivery
-uses X 40%, Y 40% and Z 95%. Watering uses the manual pump control.
+overlapping jogs. Each **Go** moves one taught axis. The keyboard trial delivers
+to X 40%, Y 40% and Z 95%. Watering uses the manual pump control.
 
 After applying drive power, type `status`. All four ALM inputs should read OK.
 If a stop latched while drive power was off, `clear` releases it only after
@@ -457,7 +483,7 @@ four-driver wiring, not `Motors_ICL`'s older pin assignments:
 | Y | 5 | 4 | 24 | 28 |
 | Z | 3 | 2 | 25 | 29 |
 
-## Safety model
+### Safety model
 
 - Build only `megaatmega2560-manual-calibration`. It excludes `main.cpp` and
   `encoder_test_main.cpp`.
@@ -471,7 +497,7 @@ four-driver wiring, not `Motors_ICL`'s older pin assignments:
 - `HOME ALL` returns X, then Y, then Z to their 50% midpoints. It refuses to
   start unless all three axes were calibrated in this same power session.
 
-## Calibration flow
+### Calibration flow
 
 1. Select an axis, start calibration, and jog it carefully to either endpoint.
 2. Release the key. After two seconds, press Enter to confirm that endpoint.
@@ -480,10 +506,10 @@ four-driver wiring, not `Motors_ICL`'s older pin assignments:
 4. At the far endpoint, release, wait two seconds, and press Enter again.
 5. The measured pulse count is the 0–100% travel range for this power session.
 
-Travel ranges and positions are deliberately RAM-only. A power cycle requires a
-new manual reference; later encoder/stall homing can replace that requirement.
+This build stores travel ranges and positions in RAM. A power cycle requires a
+new manual reference.
 
-## Build and run
+### Build and run
 
 From `Firmware`:
 
@@ -499,8 +525,10 @@ and `1`–`5` request 10/25/50/75/90% on the selected calibrated axis.
 
 `H` returns the selected calibrated axis to 50%. `G` sends `HOME ALL`.
 
-## Future work
+### Position feedback
 
-The ICL ALM line is used only as a fault stop. Future DRV8461 work should add
-proper differential receivers for raw encoder A/B/Z feedback and a tested stall
-mismatch detector before enabling automatic hardstop homing.
+The iCL drives report alarms. The Mega estimates position from emitted pulses
+and needs physical references after a reset. The separate [STM32 Rev. 1
+bench](../../STM32G474/README.md#physical-x1-waypoint-result) measured A/B
+feedback and index events on an unloaded shaft. Gantry stall detection and
+automatic hard-stop homing still require machine-level validation.

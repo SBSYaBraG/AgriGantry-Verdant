@@ -1,9 +1,11 @@
 # Legacy FarmBot X-Axis Control Interface
 
-> This document and its paired `legacy_controller.py` script are preserved for
-> reference only. Their command set is not compatible with the current
-> AgriGantry manual-calibration firmware. Use the repository and firmware
-> READMEs for the current workflow.
+> **Historical reference · reviewed December 16, 2026**
+>
+> This page describes the earlier `legacy_controller.py` protocol. For the
+> installed Pi 5 and Mega panel, use [the garden launcher](README.md#start-the-installed-garden)
+> and [the printed-box firmware](../Firmware/README.md#build-the-installed-panel).
+> The older serial commands below belong to a different controller.
 
 ### Project Overview
 This project enables a Raspberry Pi to control the X-axis of a FarmBot via an Arduino.  

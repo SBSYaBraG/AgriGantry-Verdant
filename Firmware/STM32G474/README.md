@@ -7,6 +7,21 @@ flashed by accident.
 
 ## Current scope
 
+**December 16, 2026** · This project records the custom controller bench.
+For the installed gantry, use the [Mega panel firmware](../README.md#build-the-installed-panel).
+The two builds have different drive electronics, motion protocols and pulse scales.
+
+The last [four-leg waypoint check](#physical-x1-waypoint-result) passed all
+four endpoints. The two approaches to +1,000 counts settled at +1,002 and
++1,001. The final held position was +1 count and the post-release sample
+was +8. The ±4-count requirement applies to the 100 ms settling interval
+under torque. It does not bound every moving sample or the unpowered shaft.
+[Driver monitoring](#drv8461-features-used-on-the-x-bench) · [Ten-minute index results](#physical-ten-minute-index-mark-run)
+
+The dated results below describe several different firmware revisions.
+Build paths, archived images and recovery folders refer to the corresponding
+lab runs. Check the revision and image identity before reproducing a test.
+
 U4/X1 completed 18 unloaded round trips, 15 revolutions each way, on one encoder reference. All 18 returns settled at +3 counts. Five extra raw Z rises were recorded. The earlier U5 comparison passed one slow round trip with the same X1 encoder. [Ten-minute U4 measurements](#physical-ten-minute-index-mark-run) · [What the shaft loop proves](#shaft-position-feedback-and-machine-coordinates) · [U5 comparison](#test-17-u5-return-result)
 
 Test 17 passed unloaded X1 positioning at limits of 200, 500, 1,000, 2,000 and 3,000 STEP/s. Ten one-turn round trips at up to 1,000 STEP/s returned within +2 to +3 encoder counts of a single zero. At 3,000 STEP/s two returns settled at +4 and +3. On a separate 3⅛-turn move each way, all four measured index intervals were exactly 4,000 counts. The STM32 also stopped on an explicit UART Stop and on a 1,200 ms heartbeat gap, with all three enable commands LOW afterward. The first endurance attempt stopped on the encoder index at 5 min 50 s. A later startup trace recorded a brief A/B reversal between two Z rises three counts and 47 ms apart. The latest endurance retry reproduced the three-count separation at 46 ms. Both drivers reported clear FAULT and DIAG2 registers. The 30-minute qualification remains open. [Endurance retry](#test-17-one-revolution-z-observation) · [Startup trace](#test-17-measured-startup-index-edges) · [Earlier powered repeat](#test-17-powered-startup-index-repeat) · [Stationary result](#test-17-stationary-index-result-and-startup-capture) · [Endurance stop and recheck](#test-17-endurance-index-stop) · [Ten round trips](#test-17-ten-round-trip-result) · [Index spacing](#test-17-index-spacing-result) · [3,000 STEP/s result](#test-17-top-speed-result) · [2,000 STEP/s result](#test-17-fast-speed-result) · [1,000 STEP/s result](#test-17-medium-speed-result) · [500 STEP/s result](#test-17-repeatability-result) · [Full turn at 200 STEP/s](#test-17-full-turn-result) · [Nudge](#test-17-hardware-result) · [UART Stop](#test-17-uart-stop-result) · [Heartbeat loss](#test-17-heartbeat-loss-result)

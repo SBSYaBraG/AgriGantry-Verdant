@@ -1,46 +1,19 @@
+AgriGantry Arduino libraries
+December 16, 2026
 
-This directory is intended for project specific (private) libraries.
-PlatformIO will compile them to static libraries and link into the executable file.
+Select the PlatformIO environment in ../platformio.ini before building.
+See ../README.md for the entry point and hardware for each environment.
 
-The source code of each library should be placed in a separate directory
-("lib/your_library_name/[Code]").
+Motors_Manual/README.md
+  Installed printed enclosure and earlier AF-434 calibration setup.
+  The installed target is megaatmega2560-panel-jog. It selects the panel
+  pin map in ManualConfig.h and processes commands in ../src/panel_jog_main.cpp.
 
-For example, see the structure of the following example libraries `Foo` and `Bar`:
+Motors_ICL/README.md
+  Original iCL program with a separate limit switch and motor pin map.
 
-|--lib
-|  |
-|  |--Bar
-|  |  |--docs
-|  |  |--examples
-|  |  |--src
-|  |     |- Bar.c
-|  |     |- Bar.h
-|  |  |- library.json (optional. for custom build options, etc) https://docs.platformio.org/page/librarymanager/config.html
-|  |
-|  |--Foo
-|  |  |- Foo.c
-|  |  |- Foo.h
-|  |
-|  |- README --> THIS FILE
-|
-|- platformio.ini
-|--src
-   |- main.c
+Motors_Enc/README.md
+  Unloaded Mega/TB6600 encoder bench. This is PlatformIO's default target.
 
-Example contents of `src/main.c` using Foo and Bar:
-```
-#include <Foo.h>
-#include <Bar.h>
-
-int main (void)
-{
-  ...
-}
-
-```
-
-The PlatformIO Library Dependency Finder will find automatically dependent
-libraries by scanning project source files.
-
-More information about PlatformIO Library Dependency Finder
-- https://docs.platformio.org/page/librarymanager/ldf.html
+The STM32G474 Rev. 1 project uses CubeMX and CMake. Its driver code,
+encoder feedback and bench results are under ../STM32G474/.
