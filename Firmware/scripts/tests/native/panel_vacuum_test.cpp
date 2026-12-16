@@ -2,6 +2,7 @@
 #include "ManualMotion.h"
 #include "ManualSafety.h"
 #include "panel_pump.h"
+#include "panel_frame.h"
 #include <array>
 #include <cassert>
 #include <cstdlib>
@@ -23,8 +24,20 @@ unsigned long micros() { return timeUs; }
 unsigned long millis() { return timeUs / 1000; }
 void delayMicroseconds(unsigned int) {}
 void pinMode(uint8_t, uint8_t) {}
-int digitalRead(uint8_t pin) { return levels.at(pin); }
+bool replayGateTrace = false;
+bool injectShortAlarms = false;
+unsigned alarmReads = 0;
+int digitalRead(uint8_t pin) {
+  // The observed vacuum pulses can begin or end between two digitalRead calls.
+  if (injectShortAlarms && pin == MANUAL_MOTOR_PINS[1].alm && ++alarmReads % 4 == 0) return HIGH;
+  return levels.at(pin);
+}
 void digitalWrite(uint8_t pin, uint8_t value) {
+  if (replayGateTrace && pin == PANEL_VACUUM_GATE && value != levels.at(pin)) {
+    Serial.output << "#GATE," << int(value) << "," << millis();
+    for (long pulse : edgePosition) Serial.output << "," << pulse;
+    Serial.output << "\n";
+  }
   for (unsigned i = 0; i < stepPins.size(); ++i) {
     if (pin == enablePins[i] && value != levels[pin] && value == MANUAL_ENA_ENABLED_LEVEL) enableTime[i] = timeUs;
     if (pin == dirPins[i] && value != levels[pin]) directionTime[i] = timeUs;
@@ -60,12 +73,21 @@ void advance(unsigned ms) {
   }
 }
 
-std::string send(const std::string& command) {
+std::string sendWire(const std::string& command) {
   for (const char c : command + "\n") Serial.input.push_back(c);
   while (Serial.available()) loop();
   const auto reply = Serial.output.str();
   Serial.output.str("");
   return reply;
+}
+
+std::string send(const std::string& command) {
+  if (command.compare(0, 6, "WORLD ") || command == "WORLD OPEN" || command == "WORLD STATE")
+    return sendWire(command);
+  char suffix[6];
+  std::snprintf(suffix, sizeof(suffix), "*%04X",
+                static_cast<unsigned>(panelFrameCrc(command.data(), command.data() + command.size())));
+  return sendWire(command + suffix);
 }
 
 void expect(const std::string& text, const std::string& expected) {
@@ -978,15 +1000,147 @@ void seedTeach() {
   expect(send("PLANT PARKED"), "POSITION_REJECT");
 }
 
+void worldGarden(bool breakLink) {
+  const std::string route = "WORLD PLANT 500 5000 -2000 -3000 6500 -2600 -2467 8125 -4000 1000 250 400";
+  expect(send("WORLD?"), "AGRIGANTRY-PANEL-WORLD-v1");
+  expect(send("WORLD OPEN"), "WORLD_OPEN");
+  const auto initial = edgeCount;
+  expect(sendWire(route), "invalid world command checksum");
+  expect(sendWire(route + "*0000"), "invalid world command checksum");
+  expect(send(route), "POSITION_REJECT");
+  placeAt({1000, 2000, 3000});
+  expect(send("WORLD REF -8000 10000 -14000"), "POSE,REFERENCE");
+  expect(send("WORLD STATE"), "RANGE,X,READY,1000,-7000");
+  expect(send("WORLD STATE"), "WORLD_STATE,0,0,0,0,1000,2000,3000");
+  expect(send(route + " 99"), "POSITION_REJECT");
+  expect(send("WORLD PLANT 500 5000 -2000 -3000 6500 -2600 -2467 8125 -4000 1000 9999 400"), "POSITION_REJECT");
+  expect(send("WORLD SHIFT X 1000"), "POSITION_REJECT");  // Already at the high raw X end.
+  expect(send("WORLD GOTO Z -90000"), "POSITION_REJECT");
+  assert(edgeCount == initial && !panelPumpSelected());
+  expect(send(route), "POSE,START,PLANT");
+  expect(send(route), "POSITION_REJECT");
+  bool picked = false, released = false, done = false;
+  std::string log;
+  for (unsigned i = 0; i < 4000 && !done; ++i) {
+    const bool suction = levels[PANEL_VACUUM_GATE];
+    advance(40);
+    auto reply = send("HB");
+    if (levels[PANEL_VACUUM_GATE]) reply += send("PUMP KEEP");
+    if (!suction && levels[PANEL_VACUUM_GATE]) {
+      assert((edgePosition == XYZ{-3000,6500,-2600}));
+      picked = true;
+      if (breakLink) {
+        advance(500);
+        assert(manualSafetyHasFault() && manualMotionIsIdle() && !levels[PANEL_VACUUM_GATE]);
+        expect(send("HB"), "POSE,ABORT,PLANT");
+        expect(send("WORLD STATE"), "RANGE,Z,EMPTY");
+        return;
+      }
+    }
+    if (suction && !levels[PANEL_VACUUM_GATE]) {
+      assert((edgePosition == XYZ{-2467,8125,-4000}));
+      released = true;
+    }
+    assert(!levels[PANEL_WATER_GATE] && !manualSafetyHasFault());
+    log += reply;
+    done = reply.find("POSE,DONE,PLANT") != std::string::npos;
+  }
+  assert(done && picked && released && (edgePosition == XYZ{500,5000,1000}));
+  expect(log, "POSE,PHASE,CLEAR_TO_SEED,,750,5000,-2000");  // Positive signed extraction.
+  expect(log, "POSE,PHASE,REACH_DROP,,-2467,8125,1000");
+  expect(log, "POSE,PHASE,OVER_SOCKET_ENTRY,,-2467,8125,1000");
+  expect(send("WORLD OPEN"), "WORLD_OPEN");
+  expect(send(route), "POSITION_REJECT");  // Reconnect cannot reuse the previous zero.
+}
+
+void metricWaterTool() {
+  expect(send("WORLD OPEN"), "WORLD_OPEN");
+  placeAt({1000,2000,3000});
+  send("WORLD REF -8000 10000 -14000");
+  const std::string dock = " 250 6200 -3400 2000 -300 280";
+  std::string log;
+  for (const auto action : {"PICK", "PARK"}) {
+    expect(send(std::string("WORLD ") + action + dock), "POSE,START,TOOL");
+    bool done = false;
+    for (unsigned n = 0; n < 5000 && !done; ++n) {
+      advance(25);
+      const auto reply = send("HB");
+      log += reply;
+      done = reply.find("POSE,DONE,TOOL") != std::string::npos;
+      assert(!manualSafetyHasFault() && !panelPumpSelected());
+      assert(!levels[PANEL_VACUUM_GATE] && !levels[PANEL_WATER_GATE]);
+    }
+    assert(done);
+    assert((edgePosition == XYZ{action[1] == 'I' ? -50L : 250L,6200,2000}));
+  }
+  expect(log, "POSE,PHASE,LIFT_TOOL,,-50,6200,-3400");
+  expect(log, "POSE,PHASE,REACH_SOCKET,,-50,6200,-3120");
+  expect(log, "POSE,PHASE,WITHDRAW_MOUNT,,250,6200,-3400");
+}
+
+void sustainedAlarmDuringSowing() {
+  send("WORLD OPEN");
+  placeAt({1000,2000,3000});
+  send("WORLD REF -8000 10000 -14000");
+  placeAt({-3000,6500,-2600});
+  const std::string prefix = "WORLD SOW 500 5000 -2000 -3000 6500 -2600 -2467 8125 ";
+  expect(send(prefix + "1000 1000 250 400"), "POSITION_REJECT");
+  assert(!levels[PANEL_VACUUM_GATE]);
+  expect(send(prefix + "-4000 1000 250 400"), "TOOL,ON,VACUUM");
+  for (unsigned n = 0; n < 20; ++n) {
+    send("HB");
+    send("PUMP KEEP");
+    advance(80);
+  }
+  assert(levels[PANEL_VACUUM_GATE] == HIGH);
+  levels[4] = HIGH;
+  advance(MANUAL_ALM_DEBOUNCE_MS + 2);
+  auto result = send("WORLD STATE");
+  expect(result, "ALARM_LATCHED X-right");
+  expect(result, "POSE,ABORT,PLANT");
+  expect(result, "RANGE,Z,EMPTY");
+  assert(result.find(",DROP\n") == std::string::npos);
+  assert(manualSafetyHasFault() && manualMotionIsIdle() && !levels[PANEL_VACUUM_GATE]);
+}
+
 int main(int argc, char** argv) {
   assert(argc == 2);
   setup();
+  if (std::string(argv[1]) == "serial-replay") {
+    // A host test can use actual command parsing, step edges and pump gates.
+    placeAt({1000,2000,3000});
+    replayGateTrace = true;
+    std::string command;
+    while (std::getline(std::cin, command)) {
+      if (command == "#tick") {
+        advance(80);
+        std::cout << Serial.output.str();
+        Serial.output.str("");
+      } else if (command == "#held-noise") {
+        assert(levels[PANEL_VACUUM_GATE] == HIGH);
+        injectShortAlarms = true;
+        alarmReads = 0;
+        for (unsigned i = 0; i < 24; ++i) loop();
+        injectShortAlarms = false;
+        assert(alarmReads > 4 && levels[PANEL_VACUUM_GATE] == HIGH && !manualSafetyHasFault());
+        std::cout << Serial.output.str();
+        Serial.output.str("");
+      } else {
+        std::cout << sendWire(command);
+      }
+      std::cout << "#end" << std::endl;
+    }
+    return 0;
+  }
   expect(send("VACUUM_TEST ON"), "ERR identify this boot");
   expect(send("?"), "AGRIGANTRY-PANEL-JOG-v4");
   expect(send("STATUS"), "VACUUM_TEST,OFF,STATUS");
   assert(!levels[PANEL_VACUUM_GATE] && !levels[PANEL_WATER_GATE]);
   const std::string test = argv[1];
-  if (test == "hold") longHold();
+  if (test == "world-garden" || test == "world-link") worldGarden(test == "world-link");
+  else if (test == "world-water") metricWaterTool();
+  else if (test == "sow-alarm") sustainedAlarmDuringSowing();
+  else if (test == "hold") longHold();
   else if (test == "guards") commandGuards();
   else if (test == "stops") overlappingStops();
   else if (test == "link") lostLink();

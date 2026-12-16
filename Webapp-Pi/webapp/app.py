@@ -62,10 +62,14 @@ def create_app(hardware):
 
     # ==================== HTTP ROUTES ====================
 
+    def client_config():
+        cfg = config.client_config()
+        return hardware.client_config(cfg) if hasattr(hardware, "client_config") else cfg
+
     @app.route("/")
     def index():
         """Serve the interface itself."""
-        return render_template("index.html", cfg=config.client_config()), {"Cache-Control": "no-store"}
+        return render_template("index.html", cfg=client_config()), {"Cache-Control": "no-store"}
 
     @app.route("/api/config")
     def api_config():
@@ -77,7 +81,7 @@ def create_app(hardware):
         and build the controls. Resizing the machine in config.py therefore
         reshapes the interface with no JavaScript edits.
         """
-        return jsonify(config.client_config()), {"Cache-Control": "no-store"}
+        return jsonify(client_config()), {"Cache-Control": "no-store"}
 
     @app.get("/api/status")
     def api_status():
@@ -107,6 +111,14 @@ def create_app(hardware):
     def on_disconnect(_reason=None):
         if getattr(hardware, "bench", None):
             hardware.bench.cancel(request.sid)
+        if hardware.mode == "arduino-garden":
+            hardware.disconnect(request.sid)
+
+    @socketio.on("panel_garden")
+    def on_panel_garden(data=None):
+        if hardware.mode != "arduino-garden":
+            return {"ok": False, "error": "Select the Arduino garden profile."}
+        return hardware.request(data, request.sid)
 
     # ==================== SOCKET EVENTS: BROWSER -> SERVER ====================
     #

@@ -8,6 +8,7 @@
 #include "ManualSafety.h"
 #include "panel_pump.h"
 #include "panel_alarm_trace.h"
+#include "panel_frame.h"
 
 namespace {
 
@@ -26,11 +27,20 @@ enum class PlantStage : uint8_t {
   OVER_ENTRY, APPROACH_ENTRY, AT_ENTRY, INSERT, DETACH, CLEAR_END
 };
 enum class PlantRun { PICK_SEED, PLANT_ATTACHED, PLANT_PARKED };
+enum class SeedMode { NORMAL, TRIAL, DRY, SOW_ATTACHED };
+SeedMode seedMode = SeedMode::NORMAL;
+enum class ToolRun { OFF, PICK, PARK };
+ToolRun toolRun = ToolRun::OFF;
 PlantStage plantStage = PlantStage::OFF;
 bool pauseForDelivery = false;
 bool waitingForDelivery = false;
-long plantDrop[3] = {};
-long plantClearance = 0;
+// Actual automation of our system: a running route owns its pulse targets.
+// The Pi resolves millimetres and tool reach. The Mega owns admission and motion.
+struct PlantPath {
+  long dock[3], seed[3], drop[3];
+  long clearance, extractX, approachZ;
+};
+PlantPath path = {};
 unsigned long plantDwellStart = 0;
 constexpr unsigned long VACUUM_SETTLE_MS = 1500;
 // The full seed trial cleared the socket in one -X pull with Y and Z fixed.
@@ -55,7 +65,8 @@ char lastKeys[4] = "000";
 uint8_t keyAxes = 0;
 unsigned long lastHeartbeat = 0;
 bool hostIdentified = false;
-char input[96];
+bool worldSession = false;
+char input[176];  // A complete world-coordinate route arrives in one command.
 uint8_t used = 0;
 bool discardLine = false;
 
@@ -85,6 +96,7 @@ void reportJog(const __FlashStringHelper* event) {
   const char* label = jogAxis == ManualAxis::NONE ? "XYZ" : axis;
   if (seederLeg != SeederLeg::IDLE) label = "SEEDER";
   if (plantStage != PlantStage::OFF) label = "PLANT";
+  if (toolRun != ToolRun::OFF) label = "TOOL";
   reportPose(event, label, jogSteps, jogMode == JogMode::DISTANCE);
 }
 
@@ -173,29 +185,29 @@ void saveSeedPickup() {
 }
 
 bool nextSeederLeg() {
-  if (!dockTaught || manualSafetyHasFault() || !manualSafetyInputsNormal() || panelPumpSelected()) return false;
+  if (manualSafetyHasFault() || !manualSafetyInputsNormal() || panelPumpSelected()) return false;
   const char* label;
   switch (seederLeg) {
     case SeederLeg::IDLE:
     case SeederLeg::CLEAR: {
-      const long target[] = {seederDock[0], seederDock[1], manualMotionGetPosition(ManualAxis::Z)};
+      const long target[] = {path.dock[0], path.dock[1], manualMotionGetPosition(ManualAxis::Z)};
       if (!manualMotionRequestTargets(target)) return false;
       seederLeg = SeederLeg::ALIGN;
       label = "ALIGN_XY";
       break;
     }
     case SeederLeg::ALIGN:
-      if (!manualMotionRequestTarget(ManualAxis::Z, seederDock[2] + SEEDER_APPROACH_PULSES)) return false;
+      if (!manualMotionRequestTarget(ManualAxis::Z, path.dock[2] + path.approachZ)) return false;
       seederLeg = SeederLeg::APPROACH;
       label = "APPROACH_Z";
       break;
     case SeederLeg::APPROACH:
-      if (!manualMotionRequestTarget(ManualAxis::Z, seederDock[2], SEEDER_SEAT_PPS)) return false;
+      if (!manualMotionRequestTarget(ManualAxis::Z, path.dock[2], SEEDER_SEAT_PPS)) return false;
       seederLeg = SeederLeg::SEAT;
       label = "SEAT_Z";
       break;
     case SeederLeg::SEAT:
-      if (!manualMotionRequestTarget(ManualAxis::X, seederDock[0] - SEEDER_PULL_PULSES, SEEDER_PULL_PPS)) return false;
+      if (!manualMotionRequestTarget(ManualAxis::X, path.dock[0] + path.extractX, SEEDER_PULL_PPS)) return false;
       seederLeg = SeederLeg::EXTRACT;
       label = "EXTRACT_X";
       break;
@@ -209,7 +221,7 @@ bool nextSeederLeg() {
 bool startToolPickup(long clearance) {
   long here[3];
   manualMotionGetPositions(here);
-  if (memcmp(here, seederDock, sizeof(here)) == 0) return false;
+  if (memcmp(here, path.dock, sizeof(here)) == 0) return false;
   if (here[2] >= clearance) return nextSeederLeg();  // Keep an already higher mount high until aligned.
   if (!manualMotionRequestTarget(ManualAxis::Z, clearance)) return false;
   seederLeg = SeederLeg::CLEAR;
@@ -218,14 +230,14 @@ bool startToolPickup(long clearance) {
 }
 
 bool plantNeedsVacuum() {
-  return plantStage >= PlantStage::TAKE_SEED && plantStage <= PlantStage::AT_DROP;
+  return seedMode != SeedMode::DRY && plantStage >= PlantStage::TAKE_SEED && plantStage <= PlantStage::AT_DROP;
 }
 
 long approachHeight(long target) {
   const long current = manualMotionGetPosition(ManualAxis::Z);
   const int64_t difference = static_cast<int64_t>(current) - target;
-  if (difference > SEEDER_APPROACH_PULSES) return target + SEEDER_APPROACH_PULSES;
-  if (difference < -SEEDER_APPROACH_PULSES) return target - SEEDER_APPROACH_PULSES;
+  if (difference > path.approachZ) return target + path.approachZ;
+  if (difference < -path.approachZ) return target - path.approachZ;
   return current;
 }
 
@@ -235,57 +247,71 @@ bool startPlantAction(PlantStage next, const char*& label) {
     return manualMotionRequestTarget(ManualAxis::Z, target, speed);
   };
   if (next == PlantStage::AT_DROP &&
-      (manualMotionGetPosition(ManualAxis::X) != plantDrop[0] ||
-       manualMotionGetPosition(ManualAxis::Y) != plantDrop[1])) return false;
+      (manualMotionGetPosition(ManualAxis::X) != path.drop[0] ||
+       manualMotionGetPosition(ManualAxis::Y) != path.drop[1])) return false;
   switch (next) {
     case PlantStage::CLEAR_SEED: {
       const long here = manualMotionGetPosition(ManualAxis::Z);
-      return moveZ("CLEAR_TO_SEED", max(here, plantClearance));
+      return moveZ(toolRun == ToolRun::PICK ? "LIFT_TOOL" : "CLEAR_TO_SEED", max(here, path.clearance));
     }
-    case PlantStage::CLEAR_CARRY:  return moveZ("LIFT_WITH_SEED", plantClearance);
-    case PlantStage::CLEAR_RETURN: return moveZ("CLEAR_TO_DOCK", plantClearance);
-    case PlantStage::CLEAR_END:    return moveZ("CLEAR_EMPTY_MOUNT", plantClearance);
+    case PlantStage::CLEAR_CARRY:  return moveZ("LIFT_WITH_SEED", path.clearance);
+    case PlantStage::CLEAR_RETURN: return moveZ("CLEAR_TO_DOCK", path.clearance);
+    case PlantStage::CLEAR_END:    return moveZ("CLEAR_EMPTY_MOUNT", path.clearance);
     case PlantStage::APPROACH_SEED:
-      return moveZ("APPROACH_SEED", approachHeight(seedPickup[2]));
+      return moveZ("APPROACH_SEED", approachHeight(path.seed[2]));
     case PlantStage::AT_SEED:
-      return moveZ("LOWER_TO_SEED", seedPickup[2], SEEDER_SEAT_PPS);
+      return moveZ("LOWER_TO_SEED", path.seed[2], SEEDER_SEAT_PPS);
     case PlantStage::AT_DROP:
-      return moveZ("REACH_DROP", plantDrop[2]);
+      return moveZ("REACH_DROP", path.drop[2]);
     case PlantStage::APPROACH_ENTRY:
-      return moveZ("APPROACH_SOCKET", seederDock[2] + SEEDER_APPROACH_PULSES);
+      return moveZ("APPROACH_SOCKET", path.dock[2] + path.approachZ);
     case PlantStage::AT_ENTRY:
-      return moveZ("REACH_SOCKET", seederDock[2], SEEDER_SEAT_PPS);
+      return moveZ("REACH_SOCKET", path.dock[2], SEEDER_SEAT_PPS);
     case PlantStage::DETACH:
-      return moveZ("WITHDRAW_MOUNT", seederDock[2] + SEEDER_APPROACH_PULSES, SEEDER_SEAT_PPS);
+      return moveZ("WITHDRAW_MOUNT", path.dock[2] + path.approachZ, SEEDER_SEAT_PPS);
     case PlantStage::OVER_SEED:
     case PlantStage::OVER_ENTRY: {
       const bool returning = next == PlantStage::OVER_ENTRY;
       const long here = manualMotionGetPosition(ManualAxis::Z);
-      if (here < plantClearance || (returning && here != plantClearance)) return false;
-      const long xyz[] = {returning ? seederDock[0] - SEEDER_PULL_PULSES : seedPickup[0],
-                          returning ? seederDock[1] : seedPickup[1], here};
+      if (here < path.clearance || (returning && here != path.clearance)) return false;
+      const long xyz[] = {returning ? path.dock[0] + path.extractX : path.seed[0],
+                          returning ? path.dock[1] : path.seed[1], here};
       label = returning ? "OVER_SOCKET_ENTRY" : "OVER_SEED";
       return manualMotionRequestTargets(xyz);
     }
     case PlantStage::DROP_X:
       label = "MOVE_TO_DROP_X";
-      return manualMotionGetPosition(ManualAxis::Z) == plantClearance &&
-             manualMotionRequestTarget(ManualAxis::X, plantDrop[0]);
+      return manualMotionGetPosition(ManualAxis::Z) == path.clearance &&
+             manualMotionRequestTarget(ManualAxis::X, path.drop[0]);
     case PlantStage::DROP_Y:
       label = "MOVE_TO_DROP_Y";
-      return manualMotionGetPosition(ManualAxis::Z) == plantClearance &&
-             manualMotionGetPosition(ManualAxis::X) == plantDrop[0] &&
-             manualMotionRequestTarget(ManualAxis::Y, plantDrop[1]);
+      return manualMotionGetPosition(ManualAxis::Z) == path.clearance &&
+             manualMotionGetPosition(ManualAxis::X) == path.drop[0] &&
+             manualMotionRequestTarget(ManualAxis::Y, path.drop[1]);
     case PlantStage::INSERT:
       label = "SLIDE_TOOL_IN";
-      return manualMotionRequestTarget(ManualAxis::X, seederDock[0], SEEDER_PULL_PPS);
+      return manualMotionRequestTarget(ManualAxis::X, path.dock[0], SEEDER_PULL_PPS);
     case PlantStage::TAKE_SEED:
+      if (seedMode == SeedMode::DRY) {
+        label = "DRY_PICK";
+        plantDwellStart = millis();
+        return !panelPumpSelected();
+      }
       label = "VACUUM_PICK";
       panelPumpCommand("ARM VACUUM");
       if (panelPumpSelected()) panelPumpCommand("ON VACUUM");
       plantDwellStart = millis();
       return panelVacuumRunning();
     case PlantStage::DROP_SEED:
+      for (uint8_t i = 0; i < 3; ++i) {
+        if (manualMotionGetPosition(axes[i]) != path.drop[i]) return false;
+      }
+      if (seedMode == SeedMode::DRY) {
+        label = "DRY_DROP";
+        plantDwellStart = millis();
+        return !panelPumpSelected();
+      }
+      if (!panelVacuumRunning()) return false;
       label = "RELEASE_SEED";
       panelPumpOff(F("DROP"));
       plantDwellStart = millis();
@@ -305,6 +331,7 @@ bool nextPlantStage() {
 }
 
 void completeJog() {
+  const __FlashStringHelper* endReason = F("PLANT_END");
   if (keyAxes) {
     if (manualSafetyHasFault()) {
       for (uint8_t i = 0; i < 3; ++i) {
@@ -335,8 +362,12 @@ void completeJog() {
     seederLeg = SeederLeg::IDLE;
     const bool dwell = plantStage == PlantStage::TAKE_SEED || plantStage == PlantStage::DROP_SEED;
     if (dwell && millis() - plantDwellStart < VACUUM_SETTLE_MS) return;
-    if (panelVacuumFilterRunning() && !manualSafetyInputsNormal()) return;
-    if ((dwell || manualMotionLastTargetReached()) && manualSafetyInputsNormal()) {
+    // A vacuum transient can start between two reads of the same ALM pin.
+    // Make the wait/abort decision from one sample. manualSafetyPoll still
+    // latches sustained highs on every loop, including while holding a seed.
+    const bool alarmsNormal = manualSafetyInputsNormal();
+    if (!alarmsNormal && panelVacuumFilterRunning()) return;
+    if ((dwell || manualMotionLastTargetReached()) && alarmsNormal) {
       if (plantStage == PlantStage::CLEAR_CARRY && pauseForDelivery) {
         if (!waitingForDelivery) {
           waitingForDelivery = true;
@@ -344,26 +375,37 @@ void completeJog() {
         }
         return;
       }
-      if (plantStage == PlantStage::CLEAR_END) {
+      if (plantStage == PlantStage::CLEAR_END || (toolRun == ToolRun::PICK && plantStage == PlantStage::CLEAR_SEED) ||
+          ((seedMode == SeedMode::TRIAL || seedMode == SeedMode::SOW_ATTACHED) &&
+           plantStage == PlantStage::CLEAR_RETURN)) {
         reportJog(F("DONE"));
       } else if (nextPlantStage()) {
         return;
       } else {
-        manualSafetyEmergencyStop(F("PLANT_TRANSITION"));
+        endReason = F("PLANT_TRANSITION");
+        manualSafetyEmergencyStop(endReason);
         reportJog(F("ABORT"));
       }
     } else {
-      manualSafetyEmergencyStop(F("PLANT_POSITION_OR_ALARM"));
+      endReason = alarmsNormal ? F("PLANT_TARGET_MISSED") : F("PLANT_RAW_ALARM");
+      manualSafetyEmergencyStop(endReason);
       reportJog(F("ABORT"));
     }
   } else {
     reportJog(jogMode == JogMode::KEY_RELEASED || manualMotionLastTargetReached() ? F("DONE") : F("ABORT"));
   }
+  // After an interrupted world move, establish a fresh physical reference.
+  // This panel reports generated STEP pulses and cannot measure displaced axes.
+  if (worldSession && manualSafetyHasFault()) {
+    for (ManualAxis axis : axes) invalidateRange(axis);
+  }
   jogMode = JogMode::IDLE;
   jogAxis = ManualAxis::NONE;
   seederLeg = SeederLeg::IDLE;
-  if (plantStage != PlantStage::OFF) panelPumpEndSession(F("PLANT_END"));
+  if (plantStage != PlantStage::OFF) panelPumpEndSession(endReason);
   plantStage = PlantStage::OFF;
+  seedMode = SeedMode::NORMAL;
+  toolRun = ToolRun::OFF;
   waitingForDelivery = pauseForDelivery = false;
   jogMovingAxes = 0;
 }
@@ -505,50 +547,100 @@ bool plantingDock(const long dock[3], const Travel& x, const Travel& y, const Tr
          within(z, static_cast<int64_t>(dock[2]) + SEEDER_APPROACH_PULSES);
 }
 
-void startPlant(PlantRun run) {
-  if (!positioningAllowed(true)) return;
-  if (!dockTaught || !seedTaught) {
-    Serial.println(F("POSITION_REJECT save the seated dock and seed pickup first"));
-    return;
-  }
+bool metricDockFits(const PlantPath& target) {
   for (uint8_t i = 0; i < 3; ++i) {
     const Travel& range = travel[static_cast<uint8_t>(axes[i])];
-    if (range.taught != Taught::BOTH || !within(range, seedPickup[i])) {
-      Serial.println(F("POSITION_REJECT check taught travel and seed point"));
-      return;
-    }
+    if (range.taught != Taught::BOTH || !within(range, target.dock[i]) ||
+        !within(range, manualMotionGetPosition(axes[i]))) return false;
   }
+  const Travel& x = travel[static_cast<uint8_t>(ManualAxis::X)];
+  const Travel& z = travel[static_cast<uint8_t>(ManualAxis::Z)];
+  const int64_t approach = static_cast<int64_t>(target.dock[2]) + target.approachZ;
+  const int64_t extracted = static_cast<int64_t>(target.dock[0]) + target.extractX;
+  return z.full < z.zero && target.approachZ > 0 && target.extractX != 0 &&
+         within(x, extracted) && within(z, approach) && within(z, target.clearance) &&
+         approach < target.clearance;
+}
+
+void startMetricTool(ToolRun run, const PlantPath& target) {
+  long here[3];
+  manualMotionGetPositions(here);
+  if (!metricDockFits(target) || !memcmp(here, target.dock, sizeof(here))) {
+    Serial.println(F("POSITION_REJECT check dock path and start clear of the socket"));
+    return;
+  }
+  path = target;
+  toolRun = run;
+  plantStage = run == ToolRun::PICK ? PlantStage::FETCH : PlantStage::CLEAR_RETURN;
+  const char* label = nullptr;
+  const bool accepted = run == ToolRun::PICK ? startToolPickup(path.clearance) : startPlantAction(plantStage, label);
+  if (!accepted) {
+    toolRun = ToolRun::OFF;
+    plantStage = PlantStage::OFF;
+    Serial.println(F("POSITION_REJECT tool move refused"));
+    return;
+  }
+  if (label) reportPose(F("PHASE"), label, 0, false);
+  beginJog(JogMode::ABSOLUTE, ManualAxis::NONE);
+}
+
+void startPlant(PlantRun run, const PlantPath* metric = nullptr, SeedMode mode = SeedMode::NORMAL) {
+  if (!positioningAllowed(true)) return;
   const Travel& x = travel[static_cast<uint8_t>(ManualAxis::X)];
   const Travel& y = travel[static_cast<uint8_t>(ManualAxis::Y)];
   const Travel& z = travel[static_cast<uint8_t>(ManualAxis::Z)];
-  plantClearance = positionAtPercent(z, 60);
-  plantDrop[2] = positionAtPercent(z, 95);
-  // The seated tool withdraws on positive Z pulses. A drop must descend from clearance.
-  if (plantDrop[2] >= plantClearance) {
+  if (!metric && (!dockTaught || !seedTaught)) {
+    Serial.println(F("POSITION_REJECT save the seated dock and seed pickup first"));
+    return;
+  }
+  if (metric) {
+    path = *metric;
+  } else {
+    memcpy(path.dock, seederDock, sizeof(path.dock));
+    memcpy(path.seed, seedPickup, sizeof(path.seed));
+    path.clearance = positionAtPercent(z, 60);
+    path.drop[0] = positionAtPercent(x, 40);
+    path.drop[1] = positionAtPercent(y, 40);
+    path.drop[2] = positionAtPercent(z, 95);
+    path.extractX = -SEEDER_PULL_PULSES;
+    path.approachZ = SEEDER_APPROACH_PULSES;
+  }
+  for (uint8_t i = 0; i < 3; ++i) {
+    const Travel& range = travel[static_cast<uint8_t>(axes[i])];
+    if (range.taught != Taught::BOTH || !within(range, path.seed[i]) ||
+        (metric && !within(range, path.drop[i]))) {
+      Serial.println(F("POSITION_REJECT check taught travel and stations"));
+      return;
+    }
+  }
+  if (path.drop[2] > path.clearance ||
+      ((!metric || mode == SeedMode::SOW_ATTACHED) && path.drop[2] == path.clearance)) {
     Serial.println(F("POSITION_REJECT drop is above travel clearance. Teach both Z ends again"));
     return;
   }
-  if (!plantingDock(seederDock, x, y, z, plantClearance)) {
+  const bool fits = metric ? metricDockFits(path) && path.seed[2] < path.clearance
+                           : plantingDock(path.dock, x, y, z, path.clearance);
+  if (!fits) {
     Serial.println(F("POSITION_REJECT check dock approach and extraction clearance"));
     return;
   }
-  plantDrop[0] = positionAtPercent(x, 40);
-  plantDrop[1] = positionAtPercent(y, 40);
 
   long here[3];
   manualMotionGetPositions(here);
   const bool fetch = run == PlantRun::PLANT_PARKED;
-  if (memcmp(here, seederDock, sizeof(here)) == 0) {
+  if (memcmp(here, path.dock, sizeof(here)) == 0) {
     Serial.println(F("POSITION_REJECT move the mount clear of the socket first"));
     return;
   }
   pauseForDelivery = run == PlantRun::PICK_SEED;
   waitingForDelivery = false;
+  seedMode = mode;
   // If already at the seed, apply suction there without a needless round trip.
-  plantStage = !fetch && memcmp(here, seedPickup, sizeof(here)) == 0 ? PlantStage::AT_SEED : PlantStage::FETCH;
-  if (!(fetch ? startToolPickup(plantClearance) : nextPlantStage())) {
+  plantStage = !fetch && memcmp(here, path.seed, sizeof(here)) == 0 ? PlantStage::AT_SEED : PlantStage::FETCH;
+  if (!(fetch ? startToolPickup(path.clearance) : nextPlantStage())) {
     panelPumpEndSession(F("PLANT_REJECT"));
     plantStage = PlantStage::OFF;
+    seedMode = SeedMode::NORMAL;
     pauseForDelivery = false;
     Serial.println(F("POSITION_REJECT planting start refused"));
     return;
@@ -581,6 +673,9 @@ void seederCommand(bool teachDock) {
     reportSeederDock();
     return;
   }
+  memcpy(path.dock, seederDock, sizeof(path.dock));
+  path.extractX = -SEEDER_PULL_PULSES;
+  path.approachZ = SEEDER_APPROACH_PULSES;
   if (!dockTaught || !startToolPickup(clearance)) {
     Serial.println(F("POSITION_REJECT save the dock, park the tool and move the empty mount clear"));
     return;
@@ -625,6 +720,7 @@ void positionCommand(const char* args, bool teach) {
     forgetPickupPoints();
     range = {current, current, Taught::ZERO};
     reportRange(axis);
+    if (worldSession) reportPose(F("TAUGHT_ZERO"), args, 0, false);
     return;
   }
   if (teach) {
@@ -664,8 +760,188 @@ void stopFromOperator() {
   reportPose(F("STOP"), "");
 }
 
+// The world protocol accepts absolute pulse coordinates only within this boot's
+// physical reference. Parsing all fields first prevents a partial route starting.
+bool readPulseFields(const char* text, long* values, uint8_t count) {
+  for (uint8_t i = 0; i < count; ++i) {
+    const char* digits = (*text == '-' || *text == '+') ? text + 1 : text;
+    if (*digits < '0' || *digits > '9') return false;
+    char* end;
+    values[i] = strtol(text, &end, 10);
+    if (values[i] < -10000000L || values[i] > 10000000L) return false;
+    if (i + 1 == count) return *end == '\0';
+    if (*end != ' ') return false;
+    text = end + 1;
+  }
+  return false;
+}
+
+// Actual automation of our system. The operator puts the installed needle at
+// the seed. Lift first, then wait for a separate, checked delivery command.
+bool worldPointFits(const long* point) {
+  for (uint8_t i = 0; i < 3; ++i) {
+    const Travel& range = travel[static_cast<uint8_t>(axes[i])];
+    if (range.taught != Taught::BOTH || !within(range, point[i])) return false;
+  }
+  return true;
+}
+
+void takeTrialSeed(const long* expected) {
+  long here[3];
+  manualMotionGetPositions(here);
+  const long lifted[] = {here[0], here[1], expected[3]};
+  if (memcmp(here, expected, sizeof(here)) || !worldPointFits(here) || !worldPointFits(lifted) ||
+      lifted[2] <= here[2]) {
+    Serial.println(F("POSITION_REJECT check pickup position and travel height"));
+    return;
+  }
+  path = {};
+  memcpy(path.seed, here, sizeof(here));
+  path.clearance = lifted[2];
+  seedMode = SeedMode::TRIAL;
+  pauseForDelivery = true;
+  waitingForDelivery = false;
+  plantStage = PlantStage::AT_SEED;
+  if (!nextPlantStage()) {
+    panelPumpEndSession(F("PICK_REJECT"));
+    plantStage = PlantStage::OFF;
+    seedMode = SeedMode::NORMAL;
+    pauseForDelivery = false;
+    Serial.println(F("POSITION_REJECT vacuum did not start"));
+    return;
+  }
+  beginJog(JogMode::ABSOLUTE, ManualAxis::NONE);
+}
+
+void worldCommand(const char* command) {
+  if (!strcmp(command, "OPEN")) {
+    if (!manualMotionIsIdle() || jogMode != JogMode::IDLE || keyAxes || panelPumpSelected()) {
+      Serial.println(F("ERR panel is busy"));
+      return;
+    }
+    for (ManualAxis axis : axes) invalidateRange(axis);
+    forgetPickupPoints();
+    hostIdentified = worldSession = true;
+    Serial.println(F("WORLD_OPEN"));
+    return;
+  }
+  if (!worldSession) { Serial.println(F("ERR open a new world session")); return; }
+  if (!strcmp(command, "CAPS")) {
+    Serial.println(F("WORLD_CAPS,SEED_TRIAL,DRY_PLANT,ATTACHED_SOW"));
+    return;
+  }
+  if (!strncmp(command, "DROP ", 5)) {
+    long drop[3], here[3];
+    manualMotionGetPositions(here);
+    if (seedMode != SeedMode::TRIAL || !waitingForDelivery || jogMode != JogMode::ABSOLUTE ||
+        !panelVacuumRunning() || manualSafetyHasFault() || here[0] != path.seed[0] ||
+        here[1] != path.seed[1] || here[2] != path.clearance ||
+        !readPulseFields(command + 5, drop, 3) || !worldPointFits(drop) || drop[2] > path.clearance) {
+      Serial.println(F("DELIVERY_REJECT check held seed and destination"));
+      return;
+    }
+    memcpy(path.drop, drop, sizeof(drop));
+    waitingForDelivery = pauseForDelivery = false;
+    reportPose(F("PHASE"), "DELIVERY_ACCEPTED", 0, false);
+    return;
+  }
+  if (!strcmp(command, "STATE")) {
+    for (ManualAxis axis : axes) reportRange(axis);
+    Serial.print(F("WORLD_VACUUM,"));
+    Serial.println(panelVacuumRunning() ? 1 : 0);
+    const ManualAlarmInputs alarms = manualSafetyReadAlarms();
+    Serial.print(F("WORLD_STATE,"));
+    Serial.print(manualSafetyHasFault() ? 1 : 0); Serial.print(',');
+    Serial.print(manualMotionActiveMask()); Serial.print(',');
+    Serial.print(alarms.highMask); Serial.print(',');
+    Serial.print(alarms.latchedMask);
+    printXYZ();
+    return;
+  }
+  if (!positioningAllowed(true)) return;
+  if (!strncmp(command, "TAKE ", 5)) {
+    long values[4];
+    if (readPulseFields(command + 5, values, 4)) {
+      takeTrialSeed(values);
+      return;
+    }
+  } else if (!strncmp(command, "PLANT ", 6) || !strncmp(command, "DRY ", 4) || !strncmp(command, "SOW ", 4)) {
+    long v[12];
+    const bool dry = command[0] == 'D';
+    const bool sow = command[0] == 'S';
+    if (readPulseFields(command + (dry || sow ? 4 : 6), v, 12)) {
+      const PlantPath target = {{v[0],v[1],v[2]}, {v[3],v[4],v[5]}, {v[6],v[7],v[8]}, v[9],v[10],v[11]};
+      if (sow) startPlant(PlantRun::PLANT_ATTACHED, &target, SeedMode::SOW_ATTACHED);
+      else startPlant(PlantRun::PLANT_PARKED, &target, dry ? SeedMode::DRY : SeedMode::NORMAL);
+      return;
+    }
+  } else if (!strncmp(command, "PICK ", 5) || !strncmp(command, "PARK ", 5)) {
+    long v[6];
+    if (readPulseFields(command + 5, v, 6)) {
+      const PlantPath target = {{v[0],v[1],v[2]}, {}, {}, v[3],v[4],v[5]};
+      startMetricTool(command[1] == 'I' ? ToolRun::PICK : ToolRun::PARK, target);
+      return;
+    }
+  } else if (!strncmp(command, "REF ", 4)) {
+    // Operator has physically aligned the carriage with the same three datum marks.
+    long span[3], here[3], full[3];
+    if (readPulseFields(command + 4, span, 3) && span[2] < 0) {
+      manualMotionGetPositions(here);
+      for (uint8_t i = 0; i < 3; ++i) {
+        const int64_t end = static_cast<int64_t>(here[i]) + span[i];
+        if (labs(span[i]) < MANUAL_MIN_CALIBRATION_STEPS || end < -10000000L || end > 10000000L) {
+          Serial.println(F("POSITION_REJECT invalid reference span"));
+          return;
+        }
+        full[i] = static_cast<long>(end);
+      }
+      forgetPickupPoints();
+      for (uint8_t i = 0; i < 3; ++i) {
+        travel[static_cast<uint8_t>(axes[i])] = {here[i], full[i], Taught::BOTH};
+        reportRange(axes[i]);
+      }
+      reportPose(F("REFERENCE"), "XYZ", 0, false);
+      return;
+    }
+  } else if (!strncmp(command, "SHIFT ", 6) || !strncmp(command, "GOTO ", 5)) {
+    const bool shift = command[0] == 'S';
+    const char* args = command + (shift ? 6 : 5);
+    const ManualAxis axis = manualAxisFromChar(*args);
+    long value;
+    if (manualIsAxis(axis) && args[1] == ' ' && readPulseFields(args + 2, &value, 1)) {
+      const Travel& range = travel[static_cast<uint8_t>(axis)];
+      int64_t target = value;
+      if (shift) target += manualMotionGetPosition(axis);
+      if ((!shift && range.taught != Taught::BOTH) || (shift && (value == 0 || labs(value) > 10000L)) ||
+          target < -10000000L || target > 10000000L || (range.taught == Taught::BOTH && !within(range, target))) {
+        Serial.println(F("POSITION_REJECT move outside travel"));
+        return;
+      }
+      if (manualMotionRequestTarget(axis, static_cast<long>(target))) {
+        beginJog(JogMode::ABSOLUTE, axis);
+        return;
+      }
+    }
+  }
+  Serial.println(F("POSITION_REJECT invalid world command"));
+}
+
 void processLine() {
-  if (strcmp(input, "?") == 0) {
+  if (strcmp(input, "WORLD?") == 0) {
+    Serial.println(F("AGRIGANTRY-PANEL-WORLD-v1"));
+  } else if (strncmp(input, "WORLD ", 6) == 0) {
+    if (strcmp(input + 6, "OPEN") && strcmp(input + 6, "STATE")) {
+      char* check = strchr(input, '*');
+      if (!check || strlen(check + 1) != 4 || strspn(check + 1, "0123456789ABCDEF") != 4 ||
+          strtoul(check + 1, nullptr, 16) != panelFrameCrc(input, check)) {
+        Serial.println(F("POSITION_REJECT invalid world command checksum"));
+        return;
+      }
+      *check = '\0';
+    }
+    worldCommand(input + 6);
+  } else if (strcmp(input, "?") == 0) {
+    worldSession = false;
     if (!manualMotionIsIdle() || seederLeg != SeederLeg::IDLE || plantStage != PlantStage::OFF) {
       manualSafetyEmergencyStop(F("RECONNECT"));
       completeJog();
@@ -722,7 +998,8 @@ void processLine() {
   } else if (plantStage != PlantStage::OFF && strcmp(input, "PUMP KEEP") == 0) {
     panelPumpCommand("KEEP");
   } else if (strcmp(input, "PLANT DELIVER") == 0) {
-    if (waitingForDelivery && jogMode == JogMode::ABSOLUTE && panelVacuumRunning() && !manualSafetyHasFault()) {
+    if (seedMode != SeedMode::TRIAL && waitingForDelivery && jogMode == JogMode::ABSOLUTE &&
+        panelVacuumRunning() && !manualSafetyHasFault()) {
       waitingForDelivery = pauseForDelivery = false;
       reportPose(F("PHASE"), "DELIVERY_ACCEPTED", 0, false);
     } else {

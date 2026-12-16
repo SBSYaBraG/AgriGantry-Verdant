@@ -1,5 +1,26 @@
 # Mega manual motion
 
+## Read the physical garden firmware
+
+The printed box uses the `megaatmega2560-panel-jog` environment. To follow one radish from the Garden tab to the bed, read these files in order.
+
+| Question | Where to look |
+| --- | --- |
+| What did the operator choose? | The Garden form is in [index.html](../../../Webapp-Pi/webapp/templates/index.html). In [app.js](../../../Webapp-Pi/webapp/static/js/app.js), `chooseSpot()` selects a crop and spot. Submitting the form sends the planting request. [panel_setup.html](../../../Webapp-Pi/webapp/templates/panel_setup.html) holds the reference, jog and station controls. |
+| Where is that spot? | [garden-machine.example.json](../../../Webapp-Pi/webapp/garden-machine.example.json) names the measurements. In [gantry_geometry.py](../../../Webapp-Pi/webapp/hardware/gantry_geometry.py), `spot()` finds the cell in millimeters and `route()` converts each mount target to signed pulses. It subtracts the installed needle reach from the desired tip depth. |
+| What crosses the USB cable? | [run_arduino.py](../../../Webapp-Pi/webapp/run_arduino.py) starts the physical profile with `--garden`. [app.py](../../../Webapp-Pi/webapp/app.py) delivers the browser event to [panel_garden.py](../../../Webapp-Pi/webapp/hardware/panel_garden.py). Follow `_request()` for the outbound route and `_line()` for acknowledgement, alarms and the completed spot. |
+| What does the Mega do next? | In [panel_jog_main.cpp](../../src/panel_jog_main.cpp), `processLine()` receives the command, `worldCommand()` decodes it and `startPlant()` checks the live travel bounds. `startPlantAction()` advances through the tool, seed, vacuum, drop and return. [panel_frame.h](../../src/panel_frame.h) checks the command's CRC before dispatch. |
+| How does a target move the hardware? | [ManualConfig.h](ManualConfig.h) is the pin map. [ManualMotion.cpp](ManualMotion.cpp) ramps each move and `manualMotionTick()` emits STEP edges. [panel_pump.cpp](../../src/panel_pump.cpp) controls the MOSFET gates, [ManualSafety.cpp](ManualSafety.cpp) latches drive alarms, and [panel_alarm_trace.cpp](../../src/panel_alarm_trace.cpp) records alarm transitions around vacuum use. |
+| Which parser is open in the IDE? | [ManualProtocol.cpp](ManualProtocol.cpp) and [ManualProtocol.h](ManualProtocol.h) belong to the earlier manual-calibration build. The printed box processes its serial commands in `panel_jog_main.cpp`. |
+
+For example, **if** an X drive is set to 1,600 pulses/rev, a 10 mm X move takes `10 × 1600 / (20 × 2) = 400` pulses. Both X drives receive those same pulses on D11. [Pi 5 setup and commissioning](../../../Webapp-Pi/webapp/README.md#physical-garden-on-the-pi-5-and-arduino-mega) · [B2 software replay](../../../Webapp-Pi/webapp/tests/replay_panel_route.py)
+
+### Vacuum and six-spot planting on the Mega
+
+`WORLD CAPS` advertises `ATTACHED_SOW` on the garden firmware that supports the repeating planting pass. The Pi sends one bounded `WORLD PICK`, six individual `WORLD SOW` routes, and one `WORLD PARK`. Each sow uses the same 12 pulse fields as `WORLD PLANT` and finishes at the destination XY and travel Z with the seeder attached. The Pi then commands the empty return to the referenced X/Y zero at travel Z. Both endpoints and vacuum events are checked before counting a delivery.
+
+During pickup, lift, horizontal travel and descent, the Pi supplies both the motion heartbeat and pump keepalive. The Mega checks all three destination pulse counts before D33 goes LOW for a normal drop. It waits 1.5 seconds at pickup and 1.5 seconds after release. During filtered vacuum operation the phase transition takes one snapshot of the alarm inputs. A brief HIGH defers that transition. The existing 5 ms sustained drive-alarm latch and 350 ms link watchdogs still stop the operation. `WORLD_VACUUM` reports the commanded gate. `TOOL,OFF,VACUUM` gives the gate duration, XYZ pulses and cutoff reason.
+
 ## Printed electrical box (December 4)
 
 Use the `megaatmega2560-panel-jog` target with the printed enclosure. The

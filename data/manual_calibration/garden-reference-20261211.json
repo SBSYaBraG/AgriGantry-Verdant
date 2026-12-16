@@ -1,0 +1,26 @@
+{
+  "drive_pulses_per_rev": {"x1": 1600, "x2": 1600, "y": 1600, "z": 1600},
+  "signed_travel_mm": [698.375, -584.175, -536.170],
+  "bed_xy_mm": null,
+  "spot_xy_mm": {},
+  "clearance_mount_z_mm": null,
+  "release_tip_z_mm": null,
+  "seeder_tip_below_mount_mm": null,
+  "seeder_extract_x_mm": null,
+  "approach_z_mm": null,
+  "seeder_dock_mount_mm": [698.375, 371.050, 535.515],
+  "seeder_guide": {
+    "grid_uses_full_xy_travel": true,
+    "travel_z_mm": 321.700,
+    "withdraw_x_mm": -101.600,
+    "dock_hover_mm": 5.0,
+    "c3_pickup_mount_mm": [684.975, 274.225, 487.820],
+    "recorded_lettuce_contact_mm": [684.975, 274.225, 488.820],
+    "c3_hover_mm": 15.0
+  },
+  "water_dock_mount_mm": null,
+  "water_clearance_mount_z_mm": null,
+  "water_extract_x_mm": null,
+  "water_approach_z_mm": null,
+  "seed_tray_tip_mm": {"radish": null, "carrot": null, "basil": null, "lettuce": null}
+}

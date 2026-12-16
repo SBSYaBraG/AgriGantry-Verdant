@@ -32,6 +32,8 @@ def dashboard_on_port(port):
             settings = json.load(response)
             if (isinstance(settings, dict) and isinstance(settings.get("garden"), dict)
                     and {"axes", "bed_map", "motors"} <= settings.keys()):
+                if settings.get("panel_garden"):
+                    return "older"  # The simulator play button needs its own port.
                 return "current" if settings.get("server_build") == SERVER_BUILD else "older"
     except (OSError, HTTPException, ValueError) as error:
         raise SystemExit(f"Could not check localhost port {port} ({error}).") from None

@@ -1,6 +1,7 @@
 """Regression checks for complete and interrupted simulated seed placement."""
 import unittest
 
+import config
 from hardware.simulated import SimulatedHardware
 
 
@@ -16,6 +17,14 @@ class GardenPlacementTest(unittest.TestCase):
 
     def plant(self):
         return self.sim.get_status()["garden"]["spots"]["B2"]
+
+    def test_spot_letters_select_y_and_numbers_select_x(self):
+        cells = self.sim.get_status()["garden"]["spots"]
+        for row, fraction_x in zip("123", (1/6, 1/2, 5/6)):
+            for column, fraction_y in zip("AB", (1/4, 3/4)):
+                target = cells[column + row]["target"]
+                self.assertAlmostEqual(target["x"], config.AXES["x"]["travel_mm"] * fraction_x, delta=1)
+                self.assertAlmostEqual(target["y"], config.AXES["y"]["travel_mm"] * fraction_y, delta=1)
 
     def home(self):
         self.sim.home_all()

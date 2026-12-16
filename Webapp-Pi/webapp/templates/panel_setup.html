@@ -1,0 +1,99 @@
+<section class="panel">
+  <div class="panel-head"><h2>Machine setup</h2><span class="tag">Arduino Mega</span></div>
+  <div class="placement">
+    <output id="panel-pose">Waiting for position</output>
+    <output id="panel-detail" role="status"></output>
+    <section id="panel-recovery" class="panel-guide" aria-labelledby="marks-title">
+      <h3 id="marks-title">Find the zero marks</h3>
+      <p class="hint">Hold the arrows above to reach the marks. Use these buttons for fine adjustments. Lift the needle clear for sideways travel and keep the mount clear of the box when lifting to the tape.</p>
+      <div class="actions">
+        <label>Jog size <select id="mark-step"><option value="1">Fine · 1 mm</option><option value="10">Travel · 10 mm</option></select></label>
+        <button data-mark="x" class="quiet-btn" disabled>X toward far-side mark</button>
+        <button data-mark="y" class="quiet-btn" disabled>Y toward right-hand mark</button>
+        <button data-mark="z" class="quiet-btn" disabled>Lift Z toward tape</button>
+      </div>
+      <button data-panel="reference" class="soft-btn" disabled>At XYZ zero marks · use saved spans</button>
+    </section>
+    <section class="panel-guide" aria-labelledby="station-title">
+      <h3 id="station-title">Tool and seed positions</h3>
+      <p id="station-help" class="hint">Waiting for the Mega.</p>
+      <h4>Seeder tool dock</h4>
+      <p class="hint">Seat the mount in the parked seeder. Save before pulling the tool out of its slot.</p>
+      <div class="actions"><button data-panel="seeder" class="soft-btn" disabled>Save seeder dock here</button>
+        <span id="saved-seeder-dock" class="hint"></span></div>
+      <h4>Seed pickup in the tray</h4>
+      <p class="hint">With the seeder attached, jog the needle to the seed surface, release the arrows and save.</p>
+      <div class="actions">
+        <label>Seed <select id="station-crop">{% for key,label in cfg.garden.crops.items() %}<option value="{{ key }}"{% if key == 'lettuce' %} selected{% endif %}>{{ label }}{% if key == 'lettuce' %} · {{ cfg.garden.pickup_well }}{% endif %}</option>{% endfor %}</select></label>
+        <button data-panel="confirm_seeder" class="quiet-btn" disabled>Seeder attached and clear</button>
+        <button data-panel="pickup" class="soft-btn" disabled>Save seed pickup here</button>
+      </div>
+      <span id="saved-seed-pickup" class="hint"></span>
+    </section>
+    <section class="panel-guide" aria-labelledby="seeder-guide-title">
+      <h3 id="seeder-guide-title">Seeder moves</h3>
+      <p id="seeder-guide-help" class="hint">Waiting for the Mega.</p>
+      <div class="actions">
+        <button data-guide="travel" class="soft-btn" disabled>Go to travel height</button>
+        <button data-guide="lane" class="quiet-btn" disabled>Move X to open side</button>
+      </div>
+      <h4>Parked seeder · empty mount</h4>
+      <div class="actions">
+        <button data-guide="dock_y" class="quiet-btn" disabled>Align Y with dock</button>
+        <button data-guide="dock_x" class="quiet-btn" disabled>Align X with dock</button>
+        <button data-guide="dock_hover" class="quiet-btn" disabled>Approach seeder</button>
+        <button data-guide="seat" class="quiet-btn" disabled>Seat seeder · 1 mm</button>
+      </div>
+      <h4>With seeder attached</h4>
+      <div class="actions">
+        <button data-guide="withdraw" class="soft-btn" disabled>Pull seeder clear</button>
+        <button data-guide="{{ cfg.garden.pickup_well|lower }}_y" class="quiet-btn" disabled>Align Y with {{ cfg.garden.pickup_well }}</button>
+        <button data-guide="{{ cfg.garden.pickup_well|lower }}_x" class="quiet-btn" disabled>Align X with {{ cfg.garden.pickup_well }}</button>
+        <button data-guide="{{ cfg.garden.pickup_well|lower }}_hover" class="soft-btn" disabled>Hover over {{ cfg.garden.pickup_well }}</button>
+      </div>
+    </section>
+    <section class="panel-guide" aria-labelledby="seed-trial-title">
+      <h3 id="seed-trial-title">One real seed</h3>
+      <p id="seed-trial-help" class="hint" role="status">Waiting for the Mega.</p>
+      <div class="actions">
+        <label>Seed at the nozzle <select id="trial-crop">{% for key,label in cfg.garden.crops.items() %}<option value="{{ key }}"{% if key == 'lettuce' %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        <button data-tip="1" class="quiet-btn" disabled>Lift tip 1 mm</button>
+        <button data-tip="-10" class="quiet-btn" disabled>Lower tip 10 mm</button>
+        <button data-tip="-1" class="quiet-btn" disabled>Lower tip 1 mm</button>
+        <button data-panel="take_here" class="solid-btn" disabled>Pick up here &amp; lift</button>
+      </div>
+      <output id="tip-counts" class="hint"></output>
+      <div class="actions">
+        <label>Deliver to <select id="trial-cell">{% for cell in cfg.garden.spots %}<option>{{ cell }}</option>{% endfor %}</select></label>
+        <label>Release at <select id="trial-height"><option value="taught" selected>Bed release height</option><option value="travel">Travel height · catch container</option></select></label>
+        <button data-panel="trial_deliver" class="solid-btn" disabled>Seed visible · deliver</button>
+        <button data-panel="trial_cancel" class="quiet-btn" disabled>No seed · vacuum off</button>
+      </div>
+      <p class="hint" data-vacuum-status></p>
+      <details class="coordinates"><summary>Teach a lower release height</summary>
+        <p class="hint">With vacuum off, position the attached nozzle at the desired release height over the bed. This sets Z for all six cells.</p>
+        <button data-panel="release" class="quiet-btn" disabled>Save release height here</button>
+      </details>
+    </section>
+    <details class="coordinates"><summary>Advanced · manual targets and calibration</summary>
+      <p class="hint">Mark a repeatable zero on each axis. Z zero is at the top. Setting the far end moves that axis to its midpoint.</p>
+      <div class="actions"><label>Axis <select id="panel-axis"><option>X</option><option>Y</option><option>Z</option></select></label>
+        <label>Jog distance <select id="panel-step"><option>1</option><option>10</option></select> mm</label>
+        <button data-panel="minus" class="quiet-btn">Jog − pulses</button><button data-panel="plus" class="quiet-btn">Jog + pulses</button>
+      </div>
+      <div class="actions"><button data-panel="zero" class="quiet-btn">Set zero</button>
+        <button data-panel="full" class="quiet-btn">Set far end &amp; center</button>
+        <button data-panel="spans" class="quiet-btn">Save measured spans</button></div>
+      <button data-panel="reference" id="reapply-marks" class="quiet-btn" hidden>Re-reference at all three physical zero marks</button>
+      <div class="actions"><label>Axis target (mm) <input id="panel-target" type="number" min="0" step="any"></label>
+        <button data-panel="goto" class="quiet-btn">Go to target</button></div>
+      <p class="hint">Save the watering tool dock with the mount seated.</p>
+      <button data-panel="water" class="quiet-btn">Save water dock</button>
+      <div class="actions"><label>Tool bay <select id="panel-tool"><option value="seeder">Seeder</option><option value="water">Watering tool</option></select></label>
+        <button data-panel="pick" class="quiet-btn">Fetch parked tool</button>
+        <button data-panel="park" class="quiet-btn">Return attached tool</button>
+        <button data-panel="confirm_empty" class="quiet-btn" hidden>Manually parked · confirm empty mount</button></div>
+      <p class="hint">Fetch with the mount empty. Return with the selected tool attached and clear of its slot. Both pumps stay off for these two moves.</p>
+    </details>
+  </div>
+</section>

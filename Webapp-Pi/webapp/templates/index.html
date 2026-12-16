@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#153e32">
   <title>AgriGantry · Garden control</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=cfg.server_build) }}">
 </head>
 <body>
   <header class="app-header">
@@ -25,7 +25,8 @@
       <h1 id="page-title">Gantry controls</h1>
       <div class="stop-controls">
         <button id="jump-alerts" class="alert-link" hidden>Alerts</button>
-        <button id="btn-estop" class="stop-btn" disabled><span class="stop-square" aria-hidden="true"></span> Stop</button>
+        {% if cfg.panel_garden %}<button data-panel="brake" class="quiet-btn" disabled>Brake move</button>{% endif %}
+        <button id="btn-estop" class="stop-btn" disabled><span class="stop-square" aria-hidden="true"></span> {{ 'Emergency stop' if cfg.panel_garden else 'Stop' }}</button>
         <button id="btn-resume" class="quiet-btn" disabled>Clear stop</button>
       </div>
     </div>
@@ -92,9 +93,11 @@
           </div>
         </section>
 
-        <section class="panel movement" aria-labelledby="move-title">
-          <div class="panel-head"><h2 id="move-title">Move gantry</h2><label class="jog-size">Distance per tap
-            <select id="jog-distance"><option value="10">10 mm</option><option value="25" selected>25 mm</option><option value="50">50 mm</option></select></label>
+        <section class="panel movement{% if cfg.panel_garden %} hold-jog{% endif %}" aria-labelledby="move-title">
+          <div class="panel-head"><h2 id="move-title">Move gantry</h2>
+            {% if cfg.panel_garden %}<span class="hint">Hold an arrow to move. Release to brake.</span>
+            {% else %}<label class="jog-size">Distance per tap
+            <select id="jog-distance"><option value="10">10 mm</option><option value="25" selected>25 mm</option><option value="50">50 mm</option></select></label>{% endif %}
           </div>
           <div class="movement-body">
             <div class="jogs">
@@ -111,14 +114,25 @@
               </div>
             </div>
             <div class="positions">
-              <div class="position-head"><h3>Axis position</h3><button id="btn-home-all" class="solid-btn" disabled>Home all</button></div>
+              <div class="position-head"><h3>Axis position</h3><button id="btn-home-all" class="solid-btn" {% if cfg.panel_garden %}aria-describedby="panel-home-help"{% endif %} disabled>Home all{% if cfg.panel_garden %} to 50%{% endif %}</button></div>
+              {% if cfg.panel_garden %}<p id="panel-home-help" class="hint">All three axes move together. Check that the mount is clear of the rack and tray.</p>{% endif %}
               {% for axis in cfg.axes %}
               <div class="axis-row"><b>{{ axis|upper }}</b><div class="axis-track"><i id="bar-{{ axis }}"></i></div>
-                <output id="position-{{ axis }}">—</output><button class="quiet-btn" data-home="{{ axis }}" disabled>Home {{ axis|upper }}</button></div>
+                <output id="position-{{ axis }}">—</output><button class="quiet-btn" data-home="{{ axis }}" {% if cfg.panel_garden %}hidden{% endif %} disabled>Home {{ axis|upper }}</button></div>
               {% endfor %}
             </div>
           </div>
+          {% if cfg.panel_garden %}
+          <div class="usb-handoff">
+            <div class="actions">
+              <button id="release-usb" class="quiet-btn" disabled>Release USB to jog panel</button>
+              <button id="connect-usb" class="solid-btn" hidden disabled>Reconnect dashboard</button>
+            </div>
+            <output id="usb-status" role="status">Waiting for controller status.</output>
+          </div>
+          {% endif %}
         </section>
+        {% if cfg.panel_garden %}{% include "panel_setup.html" %}{% endif %}
       </div>
 
       <div class="work-pane" id="garden-page" hidden>
@@ -133,7 +147,7 @@
               {% endfor %}
               </div>
             </div>
-            <div class="bed-wrap"><div class="planting-bed" role="group" aria-label="Six planting spots, three rows and two columns">
+            <div class="bed-wrap"><div class="planting-bed" role="group" aria-label="Rows 1 to 3 along X, columns A and B across Y">
               {% for zone in cfg.garden.spots %}
                 <button class="spot" data-spot="{{ zone }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
                   <span class="spot-id">{{ zone }}</span><span class="spot-count" aria-hidden="true" hidden></span><span class="spot-art" aria-hidden="true">+</span><span class="spot-crop">Empty</span><span class="spot-stage"></span></button>
@@ -146,7 +160,7 @@
           <form id="placement-form" class="placement">
             <div><h3 id="plant-name">Choose a seed</h3><p class="hint" id="plant-help">Select a seed, then choose its spot.</p></div>
             <details class="coordinates"><summary>Target coordinates</summary>
-              <fieldset><legend>Millimetres from home</legend>
+              <fieldset><legend>Rows along X · columns across Y · {{ 'mm from zero, Z at release' if cfg.panel_garden else 'mm from home' }}</legend>
               {% for axis in cfg.axes %}<label>{{ axis|upper }} <input id="target-{{ axis }}" type="number" step="1" required disabled></label>{% endfor %}
               </fieldset>
             </details>
@@ -156,6 +170,34 @@
               <button id="mark-watered" type="button" class="soft-btn" disabled hidden>Mark watered</button></div>
           </form>
         </section>
+        {% if cfg.panel_garden %}
+        <section class="panel" aria-labelledby="seed-demo-title">
+          <div class="panel-head"><h2 id="seed-demo-title">Six-spot planting</h2></div>
+          <div class="placement">
+            <p class="hint">Start with the seeder parked and XYZ referenced. Each pass fetches the tool, picks up a fresh seed for each of the six spots, parks the tool, and returns X and Y to zero at travel height. Passes repeat and can plant the same spots again.</p>
+            <button data-panel="recorded_lettuce" class="quiet-btn" disabled hidden>Use recorded {{ cfg.garden.pickup_well }} lettuce pickup &amp; Z 95% release</button>
+            <div class="actions"><label>Plant each spot with <select id="loop-crop">{% for key,label in cfg.garden.crops.items() %}<option value="{{ key }}"{% if key == 'lettuce' %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+              <button data-panel="plant_loop" class="solid-btn" disabled>Start six-spot planting</button>
+              <button data-panel="demo_end" class="quiet-btn" disabled>Finish current route &amp; end loop</button></div>
+            <p class="hint">Drop a calibrated seed card onto a spot to prioritize it. A spot already started in this pass is queued for the next pass.</p>
+            <details class="coordinates"><summary>Dry rehearsal</summary><div class="actions">
+              <label>Dry route <select id="demo-crop">
+                <optgroup label="Visit the bed at travel height">
+                  <option value="{{ cfg.garden.pickup_well|lower }}_pickup" selected>Lettuce · {{ cfg.garden.pickup_well }} saved pickup</option>
+                  <option value="{{ cfg.garden.pickup_well|lower }}">{{ cfg.garden.pickup_well }} · hover only</option>
+                </optgroup>
+                <optgroup label="Rehearse pickup and bed release">
+                  {% for key,label in cfg.garden.crops.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                </optgroup>
+              </select></label>
+              <button data-panel="demo_start" class="quiet-btn" disabled>Start dry loop</button></div>
+              <p id="dry-pickup-depth" class="hint"></p>
+            </details>
+            <output id="seed-demo-status" role="status"></output>
+            <p class="hint" data-vacuum-status></p>
+          </div>
+        </section>
+        {% endif %}
       </div>
 
       {% include "tutorial.html" %}
@@ -203,7 +245,8 @@
   </main>
   <script id="machine-config" type="application/json">{{ cfg|tojson }}</script>
   <script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% if cfg.panel_garden %}<script src="{{ url_for('static', filename='js/held-jog.js', v=cfg.server_build) }}"></script>{% endif %}
+  <script src="{{ url_for('static', filename='js/app.js', v=cfg.server_build) }}"></script>
   <script type="importmap">
   {
     "imports": {

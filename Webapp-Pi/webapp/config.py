@@ -1,18 +1,12 @@
 """
 config.py - AgriGantry Web Interface Configuration
 
-THIS IS THE ONE FILE YOU EDIT WHEN THE MACHINE CHANGES SIZE.
+AXES supplies the simulator's travel, labels, drive channels and display defaults.
+The simulated travel follows the FarmBot Genesis v1.8 model.
 
-Everything dimensional in the whole web interface derives from the AXES dict
-below: the bed map's aspect ratio, the millimetre <-> step conversions, the
-axis labels shown in the UI, and which ALM (alarm) indicator lights appear.
-Change a number here, restart the server, and the entire interface follows.
-
-The travel figures below describe the usable motion shown by the official
-FarmBot Genesis v1.8 digital twin. They are slightly smaller than its nominal
-3 m track length and 1.5 m gantry width so the moving assemblies stay inside
-their mechanical end clearances. When measured calibration data is available,
-edit the `travel_mm` values here and nothing else.
+The physical Mega garden uses garden-machine.json for its mechanics and bed
+coordinates. PanelGarden.client_config() supplies its measured scale and live
+axis reference to the same dashboard.
 """
 
 import hashlib
@@ -26,8 +20,7 @@ from pathlib import Path
 #
 #   label        - human-readable name shown in the interface
 #   travel_mm    - total usable travel, from home (0) to the far limit switch
-#   steps_per_mm - stepper steps per millimetre; converts UI millimetres into
-#                  the raw step counts the Arduino firmware actually expects
+#   steps_per_mm - simulator steps per millimetre
 #   motors       - the physical motors driving this axis. The ALM panel renders
 #                  one indicator light per motor listed here, so this list is
 #                  what controls that part of the UI.
@@ -169,15 +162,15 @@ GARDEN_CROPS = {"carrot": "Carrot", "radish": "Radish", "basil": "Basil", "lettu
 
 
 def garden_spots():
-    """Three rows by two columns. Coordinates are whole millimetres from home."""
+    """Three rows along X and two columns across Y, in whole millimetres from home."""
     travel = {axis: int(settings["travel_mm"]) for axis, settings in AXES.items()}
     spots = {}
     for row in range(3):
         for col, letter in enumerate("AB"):
-            low = {"x": col * travel["x"] // 2, "y": row * travel["y"] // 3, "z": 0}
+            low = {"x": row * travel["x"] // 3, "y": col * travel["y"] // 2, "z": 0}
             high = {
-                "x": (col + 1) * travel["x"] // 2 - int(col == 0),
-                "y": (row + 1) * travel["y"] // 3 - int(row < 2),
+                "x": (row + 1) * travel["x"] // 3 - int(row < 2),
+                "y": (col + 1) * travel["y"] // 2 - int(col == 0),
                 "z": travel["z"],
             }
             center = {axis: round((low[axis] + high[axis]) / 2) for axis in travel}
@@ -203,10 +196,8 @@ def client_config():
     """
     The subset of this configuration the browser needs, as a JSON-safe dict.
 
-    Served by the /api/config endpoint. The frontend uses this to draw the bed
-    map at the correct proportions and to label controls, which means the
-    geometry is never duplicated in JavaScript - there is exactly one source
-    of truth for it, and this is that file.
+    /api/config serves these values with any overrides from the active hardware
+    profile. The frontend uses them to label axes and draw the bed.
     """
     return {
         "server_build": SERVER_BUILD,

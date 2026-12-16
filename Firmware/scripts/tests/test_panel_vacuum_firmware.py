@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import sys
 
 
 @unittest.skipUnless(shutil.which("g++"), "native firmware replay requires g++")
@@ -28,6 +29,23 @@ class VacuumFirmwareTests(unittest.TestCase):
 
     def test_hold_release_and_restore(self):
         subprocess.run([self.binary, "hold"], check=True)
+
+    def test_metric_planting_at_selected_xyz_and_safe_reference_guards(self):
+        subprocess.run([self.binary, "world-garden"], check=True)
+
+    def test_metric_planting_loses_heartbeat_with_seed_held(self):
+        subprocess.run([self.binary, "world-link"], check=True)
+
+    def test_attached_sowing_stops_on_sustained_alarm_and_requires_a_lower_bed_release(self):
+        subprocess.run([self.binary, "sow-alarm"], check=True)
+
+    def test_fetch_and_park_a_separate_watering_dock_with_pumps_off(self):
+        subprocess.run([self.binary, "world-water"], check=True)
+
+    def test_pi_request_through_actual_sketch_back_to_persisted_spot(self):
+        web = Path(__file__).resolve().parents[3] / "Webapp-Pi" / "webapp"
+        subprocess.run([sys.executable, "-B", str(web / "tests" / "replay_panel_route.py"), str(self.binary)],
+                       check=True, timeout=30)
 
     def test_direct_motion_and_water_command_guards(self):
         subprocess.run([self.binary, "guards"], check=True)

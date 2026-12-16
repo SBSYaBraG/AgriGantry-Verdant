@@ -1,10 +1,125 @@
 # AgriGantry Dashboard
 
-This Flask/Socket.IO dashboard runs a garden simulator by default on the desktop. The Pi can host a hardware telemetry profile or the supervised paired-X bench test. The 3D view uses an optimized FarmBot Genesis v1.8 CAD model and follows the Gabriel-branch motor layout.
+This Flask/Socket.IO dashboard runs a garden simulator by default on the desktop. The Pi can host the Arduino Mega physical garden, hardware telemetry or the supervised paired-X bench test. The 3D view uses an optimized FarmBot Genesis v1.8 CAD model and follows the Gabriel-branch motor layout.
 
 - X: dual-motor gantry (`XL`, `XR`) along the bed length
 - Y: cross-slide across the gantry
 - Z: vertical extrusion and universal tool mount
+
+## Physical garden on the Pi 5 and Arduino Mega
+
+The physical Garden uses the measured machine file and one USB connection to the printed-panel Mega. The Pi converts millimeters to signed STEP positions. The Mega ramps the axes, sequences the two pump gates, monitors drive alarms and reports the completed position. Position is calculated from emitted STEP pulses. Seed attachment and final placement need visual confirmation.
+
+### Fill in the machine file
+
+From `Webapp-Pi/webapp` in the Pi checkout, create a personal copy once. The commands preserve an existing calibration.
+
+```bash
+mkdir -p ~/.config/agrigantry
+cp -n garden-machine.example.json ~/.config/agrigantry/garden-machine.json
+nano ~/.config/agrigantry/garden-machine.json
+```
+
+| Field | How to measure it |
+| --- | --- |
+| `drive_pulses_per_rev` | Read the four installed iCL drive switch settings against their pulse table. X1 and X2 share D11 and require the same setting. X/Y advance 20 teeth × 2 mm = 40 mm/rev. Direct-coupled Z advances 4 starts × 2 mm = 8 mm/rev. |
+| `signed_travel_mm` | **Save measured spans** fills in this signed XYZ list after teaching both ends. Used only when the operator explicitly aligns all three datum marks and selects **use saved spans**. |
+| `bed_xy_mm` | Enter measured soil edges as `[min_x, min_y, max_x, max_y]` in mm from the machine zero marks. With this field empty, the saved AgriGantry survey uses the taught X span as an estimate and leaves 50.8 mm at each end of Y. Entered soil edges apply directly. |
+| `spot_xy_mm` | An empty object uses the six cell centers. Rows 1–3 divide X into thirds. Columns A and B divide Y into halves. An optional entry such as `"B2": [x_mm, y_mm]` selects another point within that cell. |
+| `seeder_dock_mount_mm`, `water_dock_mount_mm` | The seated UTM mating-face coordinates `[x,y,z]` for each socket. Enter measured coordinates or use **Save seeder dock here** / **Save water dock** at the stationary seat. |
+| `seeder_tip_below_mount_mm` | Measure vertically from the mating face to the installed needle tip, including the actual tool body and mounted needle. The model assumes the tip and tool centerline align in X and Y. |
+| `seed_pickup_mount_mm` | **Save seed pickup here** records mount XYZ in millimeters for the selected crop. Jogging the installed needle to the seed surface accounts for its actual offset. Guided lettuce moves and the real and dry pickups use this same position. |
+| `seed_tray_tip_mm`, `release_tip_z_mm` | A machine can also store a tray or bed release as a tip coordinate. The Pi subtracts the installed tool reach once to obtain mount Z. Positive world Z points downward. |
+| `clearance_mount_z_mm`, `seeder_extract_x_mm`, `approach_z_mm` | Enter a safe horizontal travel height measured with the seeder attached, the signed X displacement out of the socket, and the positive vertical distance for the slow approach. |
+| `water_clearance_mount_z_mm`, `water_extract_x_mm`, `water_approach_z_mm` | Enter the corresponding measurements for the watering tool. **Fetch parked tool** and **Return attached tool** work with both pumps off. |
+
+The four drive settings are sufficient to open machine setup. Preview the configured scale and six XY targets offline from the webapp directory.
+
+```bash
+.venv/bin/python run_arduino.py --check-machine
+```
+
+### Switch between the dashboard and the keyboard jog panel
+
+Run these commands in laptop PowerShell from the Farm-Bot checkout. To start the physical dashboard, open the **Phone dashboard** link printed by the first command. **Controls → Move gantry** has four X/Y arrows and two Z arrows. Hold one to move continuously and release to brake. These arrows also work while finding the zero marks. Once an axis is referenced, the Mega limits the move to that axis’s taught travel.
+
+```powershell
+python .\Webapp-Pi\webapp\tools\host_on_pi.py gtrlvr@192.168.2.88 --profile arduino-garden --foreground
+```
+
+To switch to the desktop jog panel, finish the move and press **Ctrl+C** in that PowerShell. Wait for **Garden dashboard stopped**, then run the second command.
+
+```powershell
+python .\Firmware\scripts\panel_jog.py --keys --pi gtrlvr@192.168.2.88 --port /dev/ttyACM0
+```
+
+Use **End session** in the jog panel to release USB. The window’s **×** only minimizes it. Run the first command again to return to the dashboard.
+
+To keep the page hosted during a handoff, click **Release USB to jog panel**, wait for **USB released**, then run the jog-panel command in a second PowerShell. After **End session**, click **Reconnect dashboard**. The host remembers an intentional USB release through page reloads and web-only updates. To stop an older background instance directly, run `python .\Webapp-Pi\webapp\tools\host_on_pi.py gtrlvr@192.168.2.88 --stop` while idle.
+
+### Reference, verify and plant
+
+**December 12 jog-panel calibration.** The saved travel magnitudes are X 698.875, Y 580.000 and Z 550.205 mm. The seated dock is at (692.925, 369.500, 537.095) mm. Lettuce uses tray well **C2** at **X 684.850, Y 261.400, Z 490.130 mm** from the physical zero marks. Both stationary saves gave that position. Guided alignment, dry pickup and real lettuce planting use the same saved point. [C2 pickup](../../data/manual_calibration/lettuce-c2-20261212.json)
+
+To apply the update, finish the current route, park the seeder and switch off vacuum. End any desktop jog session using the Mega. If the dashboard is running in foreground PowerShell, press Ctrl+C there once the machine is idle. Run this command from the Farm-Bot checkout.
+
+```powershell
+python .\Webapp-Pi\webapp\tools\host_on_pi.py gtrlvr@192.168.2.88 --profile arduino-garden --foreground --apply-panel-calibration
+```
+
+The Pi backs up its machine file before applying the calibration. If the December 12 survey is already installed, the update changes the lettuce source and its guide. Your taught spans, dock, bed release and other crops carry forward. Open the printed dashboard link. If XYZ still shows the correct reference, continue from there. If the reference was lost or the spans changed, align the three physical zero marks before applying the saved spans. Subsequent launches preserve later teachings. [December 12 survey](../../data/manual_calibration/garden-reference-20261212.json)
+
+On the Arduino dashboard, **Find the zero marks** provides a jog button for each physical mark. Use **Travel** in open space and **Fine** near the mark. Once all three marks line up, **At XYZ zero marks · use saved spans** restores the recorded dimensions. Raw jogs, coordinate input and teaching controls are under **Advanced**.
+
+To park in the center, open **Controls → Move gantry → Axis position** and click **Home all to 50%**. All three axes move together to the midpoints of their current taught ranges. Start with the vacuum off and the mount clear of the tool bay and tray. The dashboard confirms completion when the Mega reports all three target positions.
+
+To adjust a station on the running dashboard, open **Controls → Machine setup → Tool and seed positions**. For the dock, seat the mount and click **Save seeder dock here** before pulling the tool out. For lettuce, select **Lettuce · C2**, jog the attached needle to the desired XYZ at the surface, release the arrows and click **Save seed pickup here** with vacuum off. If you attached the seeder manually, first click **Seeder attached and clear** once it is out of the socket. Each save displays the new mount coordinates and writes them to the Pi. During a loop, use **Garden → Finish current route & end loop** on the originating dashboard, then teach when idle. Park the seeder and start the next loop in the same tab using the same XYZ references.
+
+**Seeder moves** uses the installed machine profile. With the mount empty, go to travel height, align dock Y then X, approach the seeder, and tap **Seat seeder** in 1 mm increments until seated. **Pull seeder clear** withdraws 4 inches horizontally. With the seeder attached and clear after referencing, use **Go to travel height → Align Y with C2 → Align X with C2 → Hover over C2**. The hover ends 15 mm above the saved pickup. Each button sends one position command. The Pi checks travel, position and drive status. The Mega must report the target before the move completes. Both pumps stay off.
+
+**Brake move** decelerates a setup jog or positioning move and keeps the reference after a clean brake. **Emergency stop** interrupts motion immediately. The dashboard checks the Mega’s live XYZ reference when it reconnects. If the board resets, firmware is flashed, or the keyboard panel starts its own session, align the three physical marks and choose **At XYZ zero marks · use saved spans**. The stored spans and dock remain available.
+
+1. For supervised testing, use the Mega image built by `pio run -e megaatmega2560-panel-jog` from `Firmware`. Close any serial keyboard session using the same Mega. With the dashboard dependencies installed, start the physical profile on the Pi from `Webapp-Pi/webapp` using `.venv/bin/python run_arduino.py --garden --port /dev/ttyACM0`. Open the printed LAN address. The laptop deployment helper also accepts `--profile arduino-garden`.
+2. Under **Controls → Machine setup → Advanced**, start with a small jog in free space. The + and − jog buttons follow raw pulse direction. On Z, + raises the mount. Compare commanded travel with a ruler in **both** directions and check the return to a fixed mark. One motor turn corresponds to 40 mm on X/Y and 8 mm on Z. An entered switch setting or a returned pulse count alone cannot verify that distance.
+3. Set a repeatable machine zero and far end for each axis. Setting the far end moves that one axis to 50%. Z zero is the upper end. Save the measured spans. On a later connection, manually align the mount to the same three zero marks before using the saved spans, or teach the endpoints again. After a reference, **Go to target** takes a millimeter coordinate on the selected axis.
+4. Measure or teach the seated docks and seed tray. Verify each tool's extraction direction and clearance independently. A new **Fetch** starts with an empty mount and the selected tool parked. A **Return** starts with the specified tool attached and physically clear of the socket.
+5. With the seeder parked and the mount empty, open **Garden**, choose a seed, tap a spot, inspect **Target coordinates**, then select **Plant from parked seeder**. Keep the commanding dashboard open and connected. The Mega fetches the tool, applies vacuum at the selected tray, waits 1.5 s, lifts to clearance, moves to the cell's X and Y, lowers to the release depth, switches vacuum off, waits 1.5 s, raises the mount and parks the tool.
+6. **Cycle complete** requires the Mega's terminal planting reply. **Stop**, loss of the operator heartbeat or loss of USB interrupts the move. A fault during a world move invalidates its physical reference. Inspect the tool and the bed before clearing a stop or freeing an interrupted spot. The Pi stores spot outcomes next to the machine file in `garden-machine.spots.json`; a service restart never replays a job.
+
+The Mega saves brief vacuum-related ALM transitions and monitors a 12-second tail after shutoff. A sustained HIGH still latches a drive alarm. Water dispensing continues to use the manual panel's held-key control.
+
+### First physical seed and the six-spot loop
+
+With the gantry idle and the keyboard panel closed, this optional command installs the built Mega sketch using AVRDUDE on the Pi, verifies it and starts the matching dashboard. Run it in laptop PowerShell from the Farm-Bot repository. Open the printed **Phone dashboard** link. The Mega restarts, so align all three physical marks before clicking **At XYZ zero marks · use saved spans**. The saved spans and stations are on the Pi.
+
+```powershell
+python .\Webapp-Pi\webapp\tools\host_on_pi.py gtrlvr@192.168.2.88 --profile arduino-garden --flash-mega --foreground
+```
+
+1. Lift clear and disable drive and pump power before changing the needle. Check the new tip has clearance for horizontal travel. With the seeder attached and out of its socket, choose **Controls → Machine setup → Tool and seed positions → Seeder attached and clear** after referencing. If it is parked and the mount is empty, use **Advanced → Fetch parked tool** with the mount at travel height.
+2. Click **Go to travel height**, **Align Y with C2**, then **Align X with C2** as available. Lower toward the seed surface under visual supervision. Use **Lower tip 10 mm** only while there is clear space, then **Lower tip 1 mm**. **Completed nozzle jogs** counts each button separately when the Mega confirms the expected endpoint. The counts survive tab changes and page refreshes during the same Pi session. A completed **Hover over C2**, a new axis reference, or restarting the host starts a fresh count.
+3. Select the crop physically in C2 and click **Pick up here & lift**. Vacuum starts, waits 1.5 s, and stays on during the vertical lift and inspection. **No seed · vacuum off** releases over the tray and preserves the reference after a clean cancellation.
+4. For a single delivery, establish a bed release height before picking up. Use the recorded settings below, or teach the desired height with the attached nozzle under **Teach a lower release height**. With a seed visible, choose an empty cell, **Bed release height**, then **Seed visible · deliver**. The gate stays on through the XY move and Z descent. The Mega switches it off at the commanded XYZ, waits 1.5 seconds and rises to travel. An optional **Travel height · catch container** trial requires a container at that spot and leaves the saved bed release alone.
+
+### Repeating six-spot planting
+
+1. Start with the seeder parked, the mount empty and all three physical zero marks referenced. Open **Garden → Six-spot planting**. With the C2 update installed, lettuce uses the taught contact and the machine's saved bed release. Travel Z is 321.700 mm. If the seed level or needle changes, use **Tool and seed positions → Save seed pickup here** with the stationary nozzle at the seed surface and save the bed height as needed.
+2. Select **Lettuce → Start six-spot planting**. The Pi fetches the seeder once and commands one pickup and drop per spot in A1, B1, A2, B2, A3, B3 order. Each pickup starts suction and dwells 1.5 seconds. Each delivery travels at clearance, aligns X and Y, lowers to the bed release height, switches suction off, dwells 1.5 seconds and rises. After all six, the Mega parks the tool. The empty mount returns to X/Y zero at travel Z and the next pass begins. A standalone trial is optional.
+3. From a connected Garden dashboard, drag a calibrated crop onto a spot or select the crop and tap the spot. An unvisited spot takes the next available delivery. A spot already started in this pass takes its override on the following pass. Each cell receives one commanded drop per complete pass. The displayed gate state, last cutoff, and completed route refer to the Mega outputs and counted STEP pulses. Confirm actual seed retention and deposition by eye.
+4. **Finish current route & end loop** on the originating dashboard finishes the current seed, parks the seeder and returns to X/Y zero at travel Z. **Emergency stop** interrupts immediately and cuts suction. The next start is an explicit operator action. Inspect any interrupted planting before clearing its spot.
+5. For motion with the vacuum off, choose **Dry rehearsal → Lettuce · C2 saved pickup → Start dry loop**. The dashboard shows the selected mount Z measured down from the upper mark. The nozzle aligns at the saved lettuce XY, descends to the same point as a real pickup, pauses for 1.5 seconds and lifts. It visits the bed spot at travel height and parks the tool after each visit. After six visits, X/Y return to zero at travel Z and the loop repeats. Drag a calibrated seed onto an empty spot in the same dashboard to queue one real pickup and delivery between dry visits. **C2 · hover only** is available for a clearance check before teaching a pickup. If the saved depth goes into the seed pile, position the nozzle at the desired surface and use **Controls → Machine setup → Tool and seed positions → Save seed pickup here** with lettuce selected.
+
+You can switch to another tab or application while an automatic route runs. Leave the originating dashboard open. It answers the Pi's status messages twice per second even in the background. An owner disconnect or two seconds without its reply stops the route and clears its queue. A different tab cannot keep the owner's route alive. A held manual arrow brakes on focus loss.
+
+**December 13 garden layout.** Rows 1, 2 and 3 run along X, starting at the end nearest X zero. Column A is on the Y-zero side and B is on the Y-maximum side. The December 12 survey measured 698.875 mm of X travel and 580.000 mm of Y travel. Gabriel reports that the dirt nearly spans X, so the default uses the taught X limits as an estimate. The estimated Y soil edges are 50.8 and 529.2 mm from Y zero, leaving two inches at each end and 478.4 mm for planting.
+
+| Garden row | X from zero (mm) | Column A · Y 170.4 mm | Column B · Y 409.6 mm |
+| --- | ---: | --- | --- |
+| 1 | 116.48 | A1 | B1 |
+| 2 | 349.44 | A2 | B2 |
+| 3 | 582.40 | A3 | B3 |
+
+Adjacent row centers are 232.96 mm apart along X and the two column centers are 239.20 mm apart along Y. These centers apply to the physical dashboard, dry rehearsals and real deliveries when using the survey defaults. The Pi rounds each target to the nearest STEP pulse. Measured soil edges can replace the estimate in `bed_xy_mm`. Per-spot targets remain in machine X/Y coordinates and must fall within their labeled cell. The seeder dock and tray well have separate taught XYZ coordinates.
 
 ## Run on Windows
 
@@ -42,15 +157,16 @@ py -3 tools/host_on_pi.py pi@192.168.1.141
 
 Enter the Pi password at the OpenSSH prompt. Open the printed **Phone dashboard** URL from a device that can reach the Pi on the LAN. The Pi serves the UI, assets and controller data. The phone renders the 3D model. Access from cellular or another site requires a route back to this LAN, such as a private VPN.
 
-The default profile runs `run_stm32.py` on the Pi. Add `--profile arduino` for the USB Mega or `--profile simulated` for the garden demo. Each profile serves the same dashboard. The launcher installs dependencies in the Pi user's private virtual environment and checks the running build and profile before printing the URL. The server continues after SSH disconnects. To free the serial port, read the PID from `~/.local/share/agrigantry-gabriel/server.json` on the Pi. Use `ps -p <PID> -o args=` to verify the dashboard runner, then `kill <PID>`.
+For the measured garden on the Pi 5, pass `--profile arduino-garden`. For USB Mega telemetry use `--profile arduino`, and for the simulator use `--profile simulated`. The existing launcher default starts `run_stm32.py` for the separate control-board bench. Each profile serves the same dashboard. The launcher installs dependencies in the Pi user's private virtual environment and checks the running build and profile before printing the URL. The server continues after SSH disconnects. To free the serial port, read the PID from `~/.local/share/agrigantry-gabriel/server.json` on the Pi. Use `ps -p <PID> -o args=` to verify the dashboard runner, then `kill <PID>`.
 
 | Profile | Link and identity | What the phone can verify |
 | --- | --- | --- |
+| Arduino Mega physical garden | Pi 5 USB and `WORLD?` firmware identity | Select a crop and spot, follow each planting phase, and see the Mega's completion or interruption. The Pi requests a fresh position and alarm snapshot every 250 ms. |
 | STM32 Test 14 | `/dev/serial0`, 115200 8N1, `PING` → `PONG` plus a valid `STATUS` | New controller reply number, STM32 uptime, X1 encoder counts and the three MCU enable commands. **Check driver SPI** requests one idle register scan, including U4/X1 and U5/X2. The report retains the before/after FAULT bytes, nFAULT samples, SPI status bits and control-register readbacks. |
 | STM32 Test 15, `paired-x` | Same COMM wiring and a fresh `PAIR?` response from the firmware | The same idle telemetry, one owner-armed X move, X1 encoder evidence and separate U4/U5 register results. |
 | Arduino Mega | `/dev/ttyACM0`, 115200 8N1, `?` firmware identity | Gabriel's `AGRIGANTRY-MANUAL-CAL-v1` reports positions, calibration and motor alarms in `STATUS`. Arturo's `AF434-GANTRY-v1` reports axis positions. Alarm state is unknown when the report omits it. Use `run_arduino.py --port <device>` on the Pi for a different USB port. |
 
-The physical profiles read about once per second and mark a serial timeout or disconnected port in the UI. A browser update never advances the controller sample number. `/api/status` also exposes the last sample time, last SPI scan time and connection state. Leave the serial port to the dashboard during this stage. Test 14 cancels an arm on any other command and interprets a non-newline byte during motion as a stop request.
+The telemetry-only profiles read about once per second and mark a serial timeout or disconnected port in the UI. A browser update never advances the controller sample number. `/api/status` also exposes the last sample time, last SPI scan time and connection state. Leave the serial port to the dashboard during this stage. Test 14 cancels an arm on any other command and interprets a non-newline byte during motion as a stop request.
 
 General jog, homing, planting and demo controls run in the simulator. The `stm32` and `arduino` launch profiles supply physical telemetry. The explicit `paired-x` profile adds the single Test 15 command described below. Absolute travel and axis percentage require a calibrated reference.
 
