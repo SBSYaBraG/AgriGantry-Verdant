@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153e32">
+  <title>AgriGantry · Garden control</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=cfg.server_build) }}">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <a class="brand" href="#controls"><span class="brand-mark" aria-hidden="true"></span>AgriGantry</a>
+      <nav aria-label="Main sections">
+        <a href="#controls" data-page="controls" aria-current="page">Controls<span id="controls-count" class="tab-count motor-count" aria-hidden="true" hidden></span></a>
+        <a href="#garden" data-page="garden">Garden<span id="garden-count" class="tab-count" aria-hidden="true" hidden></span></a>
+      </nav>
+      <div class="connection"><span id="mode-badge">Awaiting mode</span><span id="conn-text" role="status">Connecting…</span></div>
+      <a class="guide-link" href="#tutorial" data-page="tutorial"><span aria-hidden="true">?</span> Tutorial</a>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="page-heading">
+      <h1 id="page-title">Gantry controls</h1>
+      <div class="stop-controls">
+        <button id="jump-alerts" class="alert-link" hidden>Alerts</button>
+        {% if cfg.panel_garden %}<button data-panel="brake" class="quiet-btn" disabled>Brake move</button>{% endif %}
+        <button id="btn-estop" class="stop-btn" disabled><span class="stop-square" aria-hidden="true"></span> {{ 'Emergency stop' if cfg.panel_garden else 'Stop' }}</button>
+        <button id="btn-resume" class="quiet-btn" disabled>Clear stop</button>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <div class="work-pane" id="controls-page">
+        <section class="panel machine-panel" aria-labelledby="machine-title">
+          <div class="panel-head"><h2 id="machine-title">Machine view</h2>
+            <div class="actions"><button id="btn-reset-view" class="quiet-btn" disabled>Reset view</button>
+              <button id="btn-toggle-view" class="soft-btn" aria-pressed="false">Show 3D</button></div>
+          </div>
+          <div id="scene-frame" class="scene-frame view-disabled">
+            <div class="bed-overview" aria-hidden="true">
+              <div class="overview-bed"><div class="soil-ridges"></div>
+                <div id="mini-gantry" class="gantry-rail"><i id="mini-tool" class="tool-head"></i></div>
+              </div>
+            </div>
+            <div id="scene-container"></div>
+            <span id="plan-status" class="plan-caption">Bed overview</span>
+            <div id="scene-status" class="scene-status" role="status">3D view is off</div>
+        <div id="view-cube" class="view-cube is-hidden" aria-label="Camera view selector" aria-hidden="true">
+          <div id="view-cube-body" class="view-cube-body" aria-label="Select a camera view">
+            <button class="view-cube-face cube-front" type="button" data-view="front">FRONT</button>
+            <button class="view-cube-face cube-back" type="button" data-view="back">BACK</button>
+            <button class="view-cube-face cube-left" type="button" data-view="left">LEFT</button>
+            <button class="view-cube-face cube-right" type="button" data-view="right">RIGHT</button>
+            <button class="view-cube-face cube-top" type="button" data-view="top">TOP</button>
+            <button class="view-cube-face cube-bottom" type="button" data-view="bottom">BOTTOM</button>
+            <button class="view-cube-corner corner-tfr" type="button" data-view="top-front-right" aria-label="Top front right isometric view"></button>
+            <button class="view-cube-corner corner-tfl" type="button" data-view="top-front-left" aria-label="Top front left isometric view"></button>
+            <button class="view-cube-corner corner-tbr" type="button" data-view="top-back-right" aria-label="Top back right isometric view"></button>
+            <button class="view-cube-corner corner-tbl" type="button" data-view="top-back-left" aria-label="Top back left isometric view"></button>
+            <button class="view-cube-corner corner-bfr" type="button" data-view="bottom-front-right" aria-label="Bottom front right isometric view"></button>
+            <button class="view-cube-corner corner-bfl" type="button" data-view="bottom-front-left" aria-label="Bottom front left isometric view"></button>
+            <button class="view-cube-corner corner-bbr" type="button" data-view="bottom-back-right" aria-label="Bottom back right isometric view"></button>
+            <button class="view-cube-corner corner-bbl" type="button" data-view="bottom-back-left" aria-label="Bottom back left isometric view"></button>
+          </div>
+        </div>
+          </div>
+        </section>
+
+        <section id="paired-panel" class="panel" hidden>
+          <div class="panel-head"><h2>X-axis bench test</h2><span class="tag">One revolution</span></div>
+          <div class="placement">
+            <p class="hint">X1 has the motor and encoder. X2 participates with its motor socket empty. Keep this page open during motion.</p>
+            <output id="paired-state" aria-live="polite"></output>
+            <div class="actions">
+              <button id="paired-arm" class="quiet-btn" disabled>Arm X</button>
+              <button id="paired-move" class="solid-btn" disabled>Run one revolution</button>
+              <button id="paired-stop" class="stop-btn" disabled>Stop X</button>
+            </div>
+            <output id="paired-result"></output>
+            <details id="paired-details" hidden><summary>Driver readbacks</summary><div id="paired-drivers"></div></details>
+          </div>
+        </section>
+        <section id="controller-panel" class="panel" hidden>
+          <div class="panel-head"><h2>Controller telemetry</h2><span class="tag">Read only</span></div>
+          <div class="placement">
+            <p id="controller-sample" class="hint"></p>
+            <output id="controller-values"></output>
+            <button id="scan-drivers" class="quiet-btn" hidden disabled>Check driver SPI</button>
+            <p id="scan-hint" class="hint" hidden>Wakes all four drivers for a register check, then returns them to sleep.</p>
+            <div id="driver-report"></div>
+          </div>
+        </section>
+
+        <section class="panel movement{% if cfg.panel_garden %} hold-jog{% endif %}" aria-labelledby="move-title">
+          <div class="panel-head"><h2 id="move-title">Move gantry</h2>
+            {% if cfg.panel_garden %}<span class="hint">Hold an arrow to move. Release to brake.</span>
+            {% else %}<label class="jog-size">Distance per tap
+            <select id="jog-distance"><option value="10">10 mm</option><option value="25" selected>25 mm</option><option value="50">50 mm</option></select></label>{% endif %}
+          </div>
+          <div class="movement-body">
+            <div class="jogs">
+              <div class="xy-pad" role="group" aria-label="Horizontal movement">
+                <button class="arrow forward" data-axis="y" data-sign="-1" aria-label="Forward, Y minus" title="Forward (Y−)" disabled></button>
+                <button class="arrow left" data-axis="x" data-sign="-1" aria-label="Left, X minus" title="Left (X−)" disabled></button>
+                <span class="pad-center" aria-hidden="true">X / Y</span>
+                <button class="arrow right" data-axis="x" data-sign="1" aria-label="Right, X plus" title="Right (X+)" disabled></button>
+                <button class="arrow back" data-axis="y" data-sign="1" aria-label="Back, Y plus" title="Back (Y+)" disabled></button>
+              </div>
+              <div class="z-pad" role="group" aria-label="Tool height">
+                <button class="arrow" data-axis="z" data-sign="-1" aria-label="Raise tool" title="Raise tool" disabled></button><span>Lift · Z</span>
+                <button class="arrow" data-axis="z" data-sign="1" aria-label="Lower tool" title="Lower tool" disabled></button>
+              </div>
+            </div>
+            <div class="positions">
+              <div class="position-head"><h3>Axis position</h3><button id="btn-home-all" class="solid-btn" {% if cfg.panel_garden %}aria-describedby="panel-home-help"{% endif %} disabled>Home all{% if cfg.panel_garden %} to 50%{% endif %}</button></div>
+              {% if cfg.panel_garden %}<p id="panel-home-help" class="hint">All three axes move together. Check that the mount is clear of the rack and tray.</p>{% endif %}
+              {% for axis in cfg.axes %}
+              <div class="axis-row"><b>{{ axis|upper }}</b><div class="axis-track"><i id="bar-{{ axis }}"></i></div>
+                <output id="position-{{ axis }}">—</output><button class="quiet-btn" data-home="{{ axis }}" {% if cfg.panel_garden %}hidden{% endif %} disabled>Home {{ axis|upper }}</button></div>
+              {% endfor %}
+            </div>
+          </div>
+          {% if cfg.panel_garden %}
+          <div class="usb-handoff">
+            <div class="actions">
+              <button id="release-usb" class="quiet-btn" disabled>Release USB to jog panel</button>
+              <button id="connect-usb" class="solid-btn" hidden disabled>Reconnect dashboard</button>
+            </div>
+            <output id="usb-status" role="status">Waiting for controller status.</output>
+          </div>
+          {% endif %}
+        </section>
+        {% if cfg.panel_garden %}{% include "panel_setup.html" %}{% endif %}
+      </div>
+
+      <div class="work-pane" id="garden-page" hidden>
+        <section class="panel garden-panel" aria-labelledby="bed-title">
+          <div class="panel-head"><h2 id="bed-title">Planting bed</h2><span id="bed-total" class="tag">6 spots</span></div>
+          <div class="garden-body">
+            <div class="seed-library"><h3>Seed library</h3><p class="hint" id="seed-hint">Drag a seed to a spot, or select it and tap the spot.</p>
+              <div class="seed-grid">
+              {% for crop, label in cfg.garden.crops.items() %}
+                <button class="seed-card" type="button" data-crop="{{ crop }}" aria-pressed="false" draggable="true" disabled>
+                  <span aria-hidden="true" class="crop-art crop-{{ crop }}"></span><strong>{{ label }}</strong></button>
+              {% endfor %}
+              </div>
+            </div>
+            <div class="bed-wrap"><div class="planting-bed" role="group" aria-label="Rows 1 to 3 along X, columns A and B across Y">
+              {% for zone in cfg.garden.spots %}
+                <button class="spot" data-spot="{{ zone }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
+                  <span class="spot-id">{{ zone }}</span><span class="spot-count" aria-hidden="true" hidden></span><span class="spot-art" aria-hidden="true">+</span><span class="spot-crop">Empty</span><span class="spot-stage"></span></button>
+              {% endfor %}
+            </div></div>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="placement-title">
+          <div class="panel-head"><h2 id="placement-title" tabindex="-1">Spot A1</h2><span id="selected-stage" class="tag">Empty</span></div>
+          <form id="placement-form" class="placement">
+            <div><h3 id="plant-name">Choose a seed</h3><p class="hint" id="plant-help">Select a seed, then choose its spot.</p></div>
+            <details class="coordinates"><summary>Target coordinates</summary>
+              <fieldset><legend>Rows along X · columns across Y · {{ 'mm from zero, Z at release' if cfg.panel_garden else 'mm from home' }}</legend>
+              {% for axis in cfg.axes %}<label>{{ axis|upper }} <input id="target-{{ axis }}" type="number" step="1" required disabled></label>{% endfor %}
+              </fieldset>
+            </details>
+            <div class="actions"><button id="place-seed" type="submit" class="solid-btn" disabled>Place seed</button>
+              <button id="mark-ready" type="button" class="soft-btn" disabled hidden>Mark ready to harvest</button>
+              <button id="remove-seed" type="button" class="quiet-btn" disabled>Remove plan</button>
+              <button id="mark-watered" type="button" class="soft-btn" disabled hidden>Mark watered</button></div>
+          </form>
+        </section>
+        {% if cfg.panel_garden %}
+        <section class="panel" aria-labelledby="seed-demo-title">
+          <div class="panel-head"><h2 id="seed-demo-title">Six-spot planting</h2></div>
+          <div class="placement">
+            <p class="hint">Start with the seeder parked and XYZ referenced. Each pass fetches the tool, picks up a fresh seed for each of the six spots, parks the tool, and returns X and Y to zero at travel height. Passes repeat and can plant the same spots again.</p>
+            <button data-panel="recorded_lettuce" class="quiet-btn" disabled hidden>Use recorded {{ cfg.garden.pickup_well }} lettuce pickup &amp; Z 95% release</button>
+            <div class="actions"><label>Plant each spot with <select id="loop-crop">{% for key,label in cfg.garden.crops.items() %}<option value="{{ key }}"{% if key == 'lettuce' %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+              <button data-panel="plant_loop" class="solid-btn" disabled>Start six-spot planting</button>
+              <button data-panel="demo_end" class="quiet-btn" disabled>Finish current route &amp; end loop</button></div>
+            <p class="hint">Drop a calibrated seed card onto a spot to prioritize it. A spot already started in this pass is queued for the next pass.</p>
+            <details class="coordinates"><summary>Dry rehearsal</summary><div class="actions">
+              <label>Dry route <select id="demo-crop">
+                <optgroup label="Visit the bed at travel height">
+                  <option value="{{ cfg.garden.pickup_well|lower }}_pickup" selected>Lettuce · {{ cfg.garden.pickup_well }} saved pickup</option>
+                  <option value="{{ cfg.garden.pickup_well|lower }}">{{ cfg.garden.pickup_well }} · hover only</option>
+                </optgroup>
+                <optgroup label="Rehearse pickup and bed release">
+                  {% for key,label in cfg.garden.crops.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                </optgroup>
+              </select></label>
+              <button data-panel="demo_start" class="quiet-btn" disabled>Start dry loop</button></div>
+              <p id="dry-pickup-depth" class="hint"></p>
+            </details>
+            <output id="seed-demo-status" role="status"></output>
+            <p class="hint" data-vacuum-status></p>
+          </div>
+        </section>
+        {% endif %}
+      </div>
+
+      {% include "tutorial.html" %}
+
+      <aside class="side-pane">
+        <section id="alerts-panel" class="panel" aria-labelledby="alerts-title">
+          <div class="panel-head"><h2 id="alerts-title" tabindex="-1">Alerts</h2><span class="alert-count" id="alert-count">—</span></div>
+          <div class="alerts-list" id="alert-list" aria-live="polite"><p>Waiting for status…</p></div>
+          <details id="demo-tools" class="show-more" hidden><summary>Show more <span>Demo triggers</span></summary>
+            <div class="trigger-body">
+              <h3>Motor alarms</h3><div class="trigger-buttons">{% for motor in cfg.motors %}
+                <button class="quiet-btn" data-alarm="{{ motor }}" disabled>ALM {{ motor }}</button>{% endfor %}</div>
+              <h3>Garden notifications</h3>
+              <label class="trigger-label" for="demo-spot">Plant to notify</label>
+              <select id="demo-spot" disabled>{% for zone in cfg.garden.spots %}<option value="{{ zone }}">{{ zone }}</option>{% endfor %}</select>
+              <div class="trigger-buttons"><button class="quiet-btn" data-notice="low_moisture" disabled>Low moisture</button>
+                <button class="quiet-btn" data-notice="harvest_ready" disabled>Harvest ready</button>
+                <button class="quiet-btn" data-notice="demo_plant" hidden disabled>Add demo radish</button></div>
+              <p class="hint" id="demo-plant-hint" hidden></p>
+              <h3>Bed conditions</h3><div class="trigger-buttons">
+                <button class="quiet-btn" data-notice="sample_conditions" disabled>Show sample readings</button>
+                <button class="quiet-btn" data-notice="high_temperature" disabled>High temperature</button></div>
+              <button class="text-btn" id="clear-alerts" disabled>Clear demo alerts</button>
+            </div></details>
+        </section>
+        <section class="panel" aria-labelledby="conditions-title"><div class="panel-head"><h2 id="conditions-title">Bed conditions</h2><span class="tag" id="reading-source" hidden>Demo readings</span></div>
+          <dl class="condition-list">
+            {% for field, label, unit, low, high in [
+              ('soil_moisture_pct', 'Soil moisture', '%', 30, 60),
+              ('temperature_c', 'Air temperature', ' °C', 18, 28),
+              ('soil_ph', 'Soil pH', '', 6, 7),
+              ('humidity_pct', 'Air humidity', '%', 40, 70)
+            ] %}
+            <div data-reading="{{ field }}" data-unit="{{ unit }}" data-low="{{ low }}" data-high="{{ high }}">
+              <dt>{{ label }}</dt><dd><span class="reading-value">No reading</span>
+                <span class="reading-status" data-state="unknown" title="No reading yet"><i aria-hidden="true">—</i> <span>Unknown</span></span></dd>
+            </div>
+            {% endfor %}
+          </dl>
+        </section>
+        <details class="panel activity"><summary>Activity log</summary><div id="log" class="log"></div></details>
+      </aside>
+    </div>
+    <p id="feedback" class="feedback" role="status" hidden></p>
+  </main>
+  <script id="machine-config" type="application/json">{{ cfg|tojson }}</script>
+  <script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
+  {% if cfg.panel_garden %}<script src="{{ url_for('static', filename='js/held-jog.js', v=cfg.server_build) }}"></script>{% endif %}
+  <script src="{{ url_for('static', filename='js/app.js', v=cfg.server_build) }}"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "{{ url_for('static', filename='vendor/three/three.module.min.js') }}",
+      "three/addons/loaders/GLTFLoader.js": "{{ url_for('static', filename='vendor/three/GLTFLoader.js') }}",
+      "three/addons/controls/OrbitControls.js": "{{ url_for('static', filename='vendor/three/OrbitControls.js') }}"
+    }
+  }
+  </script>
+
+  <script type="module">
+    const sceneModuleUrl = "{{ url_for('static', filename='js/scene3d.js') }}";
+    const modelUrl = "{{ url_for('static', filename='models/farmbot_model.glb') }}";
+    const frameEl = document.getElementById("scene-frame");
+    const statusEl = document.getElementById("scene-status");
+    const toggleButton = document.getElementById("btn-toggle-view");
+    const resetButton = document.getElementById("btn-reset-view");
+    const viewCube = document.getElementById("view-cube");
+    const cubeBody = document.getElementById("view-cube-body");
+    let scene3d = null;
+    let sceneReady = false;
+    let viewEnabled = false;
+
+    const cubePoses = {
+      overview: [-14, -49],
+      front: [0, 0],
+      back: [0, 180],
+      left: [0, 90],
+      right: [0, -90],
+      top: [-90, 0],
+      bottom: [90, 0],
+      "top-front-right": [-28, -38],
+      "top-front-left": [-28, 38],
+      "top-back-right": [-28, -142],
+      "top-back-left": [-28, 142],
+      "bottom-front-right": [28, -38],
+      "bottom-front-left": [28, 38],
+      "bottom-back-right": [28, -142],
+      "bottom-back-left": [28, 142]
+    };
+
+    function setCubeRotation(pitch, yaw, animated) {
+      cubeBody.classList.toggle("is-dragging", !animated);
+      // The corner controls represent spheres. Counter-rotate their flat CSS
+      // surfaces so a cube face turning edge-on never squashes them into thin
+      // ellipses; a sphere has a round silhouette from every camera angle.
+      cubeBody.style.setProperty("--cube-counter-pitch", (-pitch) + "deg");
+      cubeBody.style.setProperty("--cube-counter-yaw", (-yaw) + "deg");
+      cubeBody.style.transform =
+        "rotateX(" + pitch + "deg) rotateY(" + yaw + "deg)";
+    }
+
+    function showSelectedView(viewName) {
+      const pose = cubePoses[viewName] || cubePoses.overview;
+      setCubeRotation(pose[0], pose[1], true);
+      if (scene3d && sceneReady) { scene3d.setView(viewName); }
+    }
+
+    function selectCubeButton(button) {
+        const viewName = button.dataset.view;
+        const pose = cubePoses[viewName] || cubePoses.overview;
+        cubeBody.dataset.pitch = pose[0];
+        cubeBody.dataset.yaw = pose[1];
+        showSelectedView(viewName);
+    }
+
+    viewCube.querySelectorAll("[data-view]").forEach(function (button) {
+      // Transformed 3D buttons are not guaranteed to emit a normal click in
+      // every Chromium/touch combination. Pointer-down gives mouse and touch
+      // an immediate, dependable path. A detail-0 click keeps keyboard
+      // activation (Enter/Space) accessible without running the action twice.
+      button.addEventListener("pointerdown", function (event) {
+        event.preventDefault();
+        selectCubeButton(button);
+      });
+      button.addEventListener("click", function (event) {
+        if (event.detail === 0) { selectCubeButton(button); }
+      });
+    });
+
+    cubeBody.dataset.pitch = cubePoses.overview[0];
+    cubeBody.dataset.yaw = cubePoses.overview[1];
+    setCubeRotation(...cubePoses.overview, true);
+
+    async function enable3dView() {
+      viewEnabled = true;
+      frameEl.classList.remove("view-disabled");
+      toggleButton.textContent = "Hide 3D";
+      toggleButton.setAttribute("aria-pressed", "true");
+      toggleButton.disabled = true;
+      statusEl.textContent = sceneReady ? "" : "Loading machine…";
+      statusEl.classList.remove("is-gone", "is-error");
+
+      try {
+        if (!scene3d) { scene3d = await import(sceneModuleUrl); }
+        if (!sceneReady) {
+          await scene3d.init(document.getElementById("scene-container"), modelUrl);
+          sceneReady = true;
+        }
+
+        // Hand over whatever has already arrived, so the machine is in the
+        // right pose on its first visible frame rather than snapping later.
+        if (window.farmbotConfig) { scene3d.setMachineConfig(window.farmbotConfig); }
+        if (window.farmbotStatus) { scene3d.update(window.farmbotStatus); }
+        if (!document.getElementById('controls-page').hidden) { scene3d.start(); }
+        statusEl.classList.add("is-gone");
+        resetButton.disabled = false;
+        viewCube.classList.remove("is-hidden");
+        viewCube.setAttribute("aria-hidden", "false");
+      } catch (err) {
+        viewEnabled = false;
+        frameEl.classList.add("view-disabled");
+        viewCube.classList.add("is-hidden");
+        viewCube.setAttribute("aria-hidden", "true");
+        resetButton.disabled = true;
+        statusEl.textContent = "Could not load the machine model: " + err.message;
+        statusEl.classList.add("is-error");
+        toggleButton.textContent = "Retry 3D";
+        toggleButton.setAttribute("aria-pressed", "false");
+      } finally {
+        toggleButton.disabled = false;
+      }
+    }
+
+    function disable3dView() {
+      viewEnabled = false;
+      if (scene3d && sceneReady) { scene3d.stop(); }
+      frameEl.classList.add("view-disabled");
+      toggleButton.textContent = "Show 3D";
+      toggleButton.setAttribute("aria-pressed", "false");
+      resetButton.disabled = true;
+      viewCube.classList.add("is-hidden");
+      viewCube.setAttribute("aria-hidden", "true");
+      statusEl.textContent = "3D view is off";
+      statusEl.classList.remove("is-gone", "is-error");
+    }
+
+    toggleButton.addEventListener("click", function () {
+      if (viewEnabled) { disable3dView(); }
+      else { enable3dView(); }
+    });
+
+    // app.js publishes each update on window; the 3D view picks them up here.
+    // The scene and the minimap therefore render from one identical payload
+    // and can never disagree about where the machine is.
+    window.addEventListener("farmbot:status", function (e) {
+      if (scene3d) { scene3d.update(e.detail); }
+    });
+    window.addEventListener("farmbot:config", function (e) {
+      if (scene3d) { scene3d.setMachineConfig(e.detail); }
+    });
+
+    window.addEventListener("farmbot:page", function (event) {
+      if (!scene3d || !sceneReady || !viewEnabled) { return; }
+      if (event.detail === "controls") { scene3d.start(); }
+      else { scene3d.stop(); }
+    });
+
+    resetButton.addEventListener("click", function () {
+      if (scene3d && sceneReady) {
+        scene3d.resetView();
+        const pose = cubePoses.overview;
+        cubeBody.dataset.pitch = pose[0];
+        cubeBody.dataset.yaw = pose[1];
+        setCubeRotation(pose[0], pose[1], true);
+      }
+    });
+  </script>
+</body>
+</html>

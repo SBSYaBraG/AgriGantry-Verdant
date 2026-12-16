@@ -1,0 +1,17 @@
+{
+  "drive_pulses_per_rev": {"x1": null, "x2": null, "y": null, "z": null},
+  "signed_travel_mm": null,
+  "bed_xy_mm": null,
+  "spot_xy_mm": {},
+  "clearance_mount_z_mm": null,
+  "release_tip_z_mm": null,
+  "seeder_tip_below_mount_mm": null,
+  "seeder_extract_x_mm": null,
+  "approach_z_mm": null,
+  "seeder_dock_mount_mm": null,
+  "water_dock_mount_mm": null,
+  "water_clearance_mount_z_mm": null,
+  "water_extract_x_mm": null,
+  "water_approach_z_mm": null,
+  "seed_tray_tip_mm": {"radish": null, "carrot": null, "basil": null, "lettuce": null}
+}

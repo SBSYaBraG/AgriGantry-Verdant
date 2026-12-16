@@ -1,0 +1,14 @@
+{
+  "drive_pulses_per_rev": {"x1": 1600, "x2": 1600, "y": 1600, "z": 1600},
+  "signed_travel_mm": [698.875, -580.000, -550.205],
+  "seeder_dock_mount_mm": [692.925, 369.500, 537.095],
+  "seed_pickup_mount_mm": {"lettuce": [684.850, 273.900, 490.130]},
+  "seeder_guide": {
+    "grid_uses_full_xy_travel": true,
+    "travel_z_mm": 321.700,
+    "withdraw_x_mm": -101.600,
+    "dock_hover_mm": 5.0,
+    "c3_pickup_mount_mm": [684.850, 273.900, 490.130],
+    "c3_hover_mm": 15.0
+  }
+}
