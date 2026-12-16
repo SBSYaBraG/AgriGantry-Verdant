@@ -1,4 +1,16 @@
-# Motors_Enc: 17HS19-2004-ME1K Bench Test
+# Motors_Enc · 17HS19-2004-ME1K bench test
+
+**December 16, 2026** · This is the Arduino Mega encoder experiment.
+The [PlatformIO target](../../README.md#choose-the-right-firmware-target)
+`megaatmega2560-encoder-test` is the default build. Keep it on the
+TB6600 bench. The printed gantry box uses `megaatmega2560-panel-jog`.
+
+[EncConfig.h](EncConfig.h) specifies **1,600 STEP pulses** and **4,000
+quadrature counts** per revolution. At this setting, 400 commanded pulses
+correspond to a quarter turn and about 1,000 counts in magnitude. Compare
+[recorded measurements](../../../data/README.md) against the drive setting
+used for each run. The [STM32 feedback tests](../../STM32G474/README.md#test-17--x1-closed-loop-position-control)
+used a different driver at 3,200 pulses per revolution.
 
 This library is a standalone test harness for the new 17HS19-2004-ME1K NEMA 17 stepper motor and its external magnetic encoder. It does not control the AgriGantry gantry, use homing switches, or perform closed-loop correction.
 
@@ -8,7 +20,7 @@ The existing ICL motors contain their encoder and controller together, so the Ag
 
 ## Goals
 
-1. Confirm the TB6600 drives both motor coils correctly at 1.5 A.
+1. Confirm the TB6600 drives both motor coils at the bench setting described below.
 2. Confirm command pulses move the shaft in both directions.
 3. Confirm the encoder A and B signals change and produce a sensible quadrature count.
 4. Confirm the Z index channel is visible once per revolution.

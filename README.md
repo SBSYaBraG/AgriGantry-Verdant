@@ -1,100 +1,80 @@
 # AgriGantry
 
-AgriGantry is a senior-design prototype of a three-axis, FarmBot-inspired
-gantry system. This repository brings together the Arduino Mega and STM32G474 firmware,
-motion and encoder experiments, the Pi-hosted dashboard, and the
-CAD assets used to communicate the intended machine.
+AgriGantry is a three-axis raised-bed gardening prototype for a senior design project. An operator can
+choose a crop and a bed spot in a browser. The machine can fetch the seeder,
+pick up seeds by vacuum, carry them to the selected spot, release them and
+return the tool to its bay.
 
-The active implementation work is on the `Gabriel` branch. It is deliberately
-organized so that the firmware that operates the current iCL motor drivers,
-the bench test for the replacement encoder motors, and the Pi service
-cannot be confused or built together by accident.
+**Project status · December 16, 2026** — The installed gantry uses a
+**Raspberry Pi 5, Arduino Mega 2560 and four iCL drives**. The custom
+STM32G474 Rev. 1 controller has a separate encoder-equipped motor bench.
+Both systems share the dashboard code.
 
-## Start here
+[Run the simulator](#try-the-dashboard-without-hardware) ·
+[Operate the gantry](Webapp-Pi/webapp/README.md#physical-garden-on-the-pi-5-and-arduino-mega) ·
+[Build the Mega firmware](Firmware/README.md) ·
+[Review the bench results](Firmware/STM32G474/README.md#current-scope)
 
-| If you want to... | Start here | What it covers |
-| --- | --- | --- |
-| Operate or modify the Arduino firmware | [Firmware guide](Firmware/README.md) | PlatformIO targets, safe startup, manual calibration, keyboard controls, and testing boundaries. |
-| Work on the STM32G474 Rev1 controller | [STM32G474 firmware guide](Firmware/STM32G474/README.md) | CubeMX/CMake firmware, Pi communication and the encoder-verified X-axis bench test. |
-| Manually calibrate the installed iCL gantry | [Manual-calibration guide](Firmware/lib/Motors_Manual/README.md) | Pin map, endpoint workflow, safety behavior, and the keyboard controller. |
-| Test the replacement 17HS19 encoder motor | [Encoder bench-test guide](Firmware/lib/Motors_Enc/README.md) | Isolated TB6600, AM26LV32E, and encoder-measurement procedure. |
-| Continue the Pi scheduler, logs, or dashboard tab | [Pi integration contract](Webapp-Pi/MANUAL_CALIBRATION_INTEGRATION.md) | The planned Pi/Mega/browser responsibilities and safe endurance-test contract. |
-| Run the dashboard | [Dashboard README](Webapp-Pi/webapp/README.md) | Garden simulation, 3D view, live controller telemetry and supervised X-axis bench controls. |
-| Find recorded measurements | [Data guide](data/README.md) | Encoder exports, serial captures, and the reserved manual-calibration archive. |
-| See the chronological engineering record | [Changelog](Firmware/CHANGELOG.md) | Dated firmware and test changes. |
+## How a seed reaches the bed
 
-## Current project status
-
-- The installed Arduino gantry uses **manual calibration with the iCL
-  drivers**. On boot it intentionally leaves drivers disabled, step outputs
-  low, and performs no automatic move or homing.
-- Manual calibration establishes an estimated 0-100% travel range by counting
-  Mega-generated pulses while an operator visually confirms both endpoints.
-  It is useful for supervised repeatability testing, but it is not proof that
-  the mechanics did not skip steps. Its position data exists only for the
-  current powered Arduino session.
-- On the **Rev. 1 control-board bench**, the Pi 3 programmed the STM32 through ST-LINK and returned all four drivers' SPI reports over COMM. A LAN phone command produced one supervised X1 shaft revolution. Its encoder measured −3,998 counts and one index for 3,200 STEP pulses. U5/X2 participated electrically with its motor socket empty. [Hardware evidence](Firmware/STM32G474/README.md#test-15-hardware-result)
-- The dashboard serves both the physical bench and a garden simulator. Physical homing, loaded multi-axis motion, sustained-load thermal testing and sensor/tool integration remain future system tests.
-
-The project controls real motors. Read the firmware guide before uploading any
-PlatformIO environment, keep the mechanism clear, and do not run two programs
-against the Mega serial port at once.
-
-## Repository map
-
-| Path | Purpose |
+| Stage | What happens |
 | --- | --- |
-| `Firmware/` | Arduino Mega PlatformIO project: motion libraries, test utilities, live serial-monitor logs, and firmware changelog. |
-| `Firmware/STM32G474/` | STM32G474 Rev1 CubeMX/CMake bring-up firmware; separate from the Mega project. |
-| `Firmware/lib/Motors_ICL/` | Existing iCL driver control used by the normal program. |
-| `Firmware/lib/Motors_Manual/` | Safety-first manual endpoint calibration for the installed iCL system. |
-| `Firmware/lib/Motors_Enc/` | Isolated magnetic-encoder motor bench-test support. |
-| `Webapp-Pi/` | Raspberry Pi integration documentation and the dashboard project. |
-| `Webapp-Pi/webapp/` | Flask/Socket.IO dashboard, controller adapters, garden simulator and Three.js assets. |
-| `data/` | Versioned measurement archives and the planned location for manual-calibration endurance evidence. |
-| `Farmbot 3D Models/` and `models/` | Mechanical/CAD assets and reference models. |
-| `AI/` | Project AI/vision exploration assets. |
+| Reference | The operator aligns X, Y and Z to physical marks and applies the saved travel spans. This establishes coordinates without moving the axes. |
+| Plan | The Pi converts a garden spot and the taught tool and tray positions from millimeters into signed STEP targets. |
+| Move | The Mega drives X1 and X2 from a shared STEP signal, controls Y and Z, sequences the vacuum gate and monitors drive alarms. |
+| Verify | The dashboard shows controller replies, motion progress and the completion or interruption of a route. The operator checks tool attachment and seed delivery by eye. |
 
-## Arduino Mega firmware entry points
+The current lettuce pickup is **C2 in the seed tray**. The six destinations
+in the **garden bed** are A1/B1, A2/B2 and A3/B3. Row numbers advance along
+X. Columns A and B divide Y. [See the layout and loop behavior](Webapp-Pi/webapp/README.md#repeating-six-spot-planting).
 
-The PlatformIO source filters intentionally compile one entry point at a time.
-Do not rely on the editor's active tab to select what gets uploaded.
+## Try the dashboard without hardware
 
-| PlatformIO environment | Entry point | Use | Motion at boot |
-| --- | --- | --- | --- |
-| `megaatmega2560` | `Firmware/src/main.cpp` | Normal iCL program | Review its configuration before use; automatic startup homing is disabled. |
-| `megaatmega2560-encoder-test` | `Firmware/src/encoder_test_main.cpp` | Standalone replacement-motor/encoder bench work | No gantry-calibration routine. |
-| `megaatmega2560-manual-calibration` | `Firmware/src/manual_calibration_main.cpp` | Current supervised iCL endpoint calibration and percentage moves | Drivers disabled; no automatic motion or homing. |
+From the repository root in Windows PowerShell, run the simulator locally.
+It needs Python and the web dependencies. The Pi and motor controllers can
+stay disconnected.
 
-## Development path
+```powershell
+Set-Location .\Webapp-Pi\webapp
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe start_dashboard.py
+```
 
-1. Use manual calibration to establish an estimated travel range and make
-   supervised percentage moves with the current iCL motors.
-2. Record repeatability observations using tape/reference marks. The planned
-   Pi logging and scheduling layer will preserve these observations without
-   claiming physical feedback that is not available yet.
-3. Use the encoder-verified Rev. 1 X1 bench result as the single-shaft reference.
-4. Integrate the encoder motors and DRV8461-based controller, then add
-   validated encoder/stall feedback before enabling automatic physical homing
-   or unattended operation.
-5. Extend the validated Pi-to-STM32 dashboard path as additional physical operations pass bench and mechanical tests.
+In **Controls**, select **Home all**. In **Garden**, choose a crop, tap a
+spot and select **Place seed**. **Show 3D** opens the gantry view.
+The simulator uses its own dimensions, sample conditions and alerts.
 
-## Working conventions
+> **Before moving the physical machine**
+>
+> Use the `arduino-garden` dashboard profile and the
+> `megaatmega2560-panel-jog` firmware. Check the mounting and clearances,
+> especially near the electrical box. Keep the controller's USB port with
+> one application at a time. **Dry rehearsal moves the hardware.**
+> [Physical setup and USB handoff](Webapp-Pi/README.md)
 
-- Give the active controller serial port one owner. The Pi service owns COMM during dashboard operation.
-- Treat current manual-calibration positions as `commanded_estimate`, not
-  measured physical position.
-- Keep generated PlatformIO, Python virtual-environment, cache, and trained
-  model artifacts out of Git. The top-level `.gitignore` documents these
-  exclusions.
-- Add a dated entry to [the firmware changelog](Firmware/CHANGELOG.md) for a
-  change that affects hardware behavior, testing, or system design.
+## What works and what remains to verify
 
-## Related documentation
+| System | Evidence | Limits |
+| --- | --- | --- |
+| Installed Mega gantry | Supervised manual positioning, seeder pickup, vacuum transfer, release and tool return. The water pump also ran under manual control. | The Mega counts emitted STEP pulses. It receives drive alarms but cannot read the iCL encoders. Seed count, water volume and physical placement still need observation. |
+| Pi 5 garden dashboard | The operator used the live dashboard to teach stations, pick up seeds and run planting and rehearsal moves. [Offline route tests](Webapp-Pi/webapp/tests/test_panel_garden.py) cover the six-spot grid and queuing real deliveries during dry runs. | Use physical reference marks and supervise the machine. A completed route reports commanded motion. No sensor confirms that a seed landed. |
+| Rev. 1 STM32 bench | The Pi 3 hosted a phone-commanded [X1 revolution](Firmware/STM32G474/README.md#test-15-hardware-result). In a later [ten-minute run](Firmware/STM32G474/README.md#physical-ten-minute-index-mark-run), all 18 unloaded returns settled at +3 encoder counts under torque. | Five extra raw index edges occurred. The 30-minute qualification and loaded gantry tests remain open. |
 
-- [Firmware guide](Firmware/README.md)
-- [Manual-calibration Pi integration plan](Webapp-Pi/MANUAL_CALIBRATION_INTEGRATION.md)
-- [Dashboard README](Webapp-Pi/webapp/README.md)
-- [Data guide](data/README.md)
-- [Firmware changelog](Firmware/CHANGELOG.md)
+## Find the right files
 
+| Topic | Guide |
+| --- | --- |
+| Mega build targets, wiring and controls | [Firmware](Firmware/README.md) · [Printed panel and keyboard](Firmware/lib/Motors_Manual/README.md) |
+| Pi hosting, profiles and USB ownership | [Pi overview](Webapp-Pi/README.md) · [Dashboard operator guide](Webapp-Pi/webapp/README.md) |
+| Dimensions, calibration and recorded runs | [Measurement archive](data/README.md) · [Coordinate conversion](Webapp-Pi/webapp/hardware/gantry_geometry.py) |
+| Encoder and driver experiments | [Mega/TB6600 bench](Firmware/lib/Motors_Enc/README.md) · [STM32G474/DRV8461 bench](Firmware/STM32G474/README.md) |
+| Browser model and lettuce image classification | [3D model preparation](Webapp-Pi/webapp/README.md#important-files) · [Vision experiment](AI/README.md) |
+| Engineering history | [Dated firmware and system changes](Firmware/CHANGELOG.md) |
+
+The next integration work is to verify physical placement against bed
+measurements, evaluate motion under load and establish reliable position
+feedback before unattended operation. Keep new test results separate from
+simulation results and date hardware changes in the engineering history.
+Keep generated builds, Python environments, credentials and trained model
+artifacts outside Git. See the [repository ignore rules](.gitignore).
